@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "АСУ ТП"
+rootProject.name = "AsuTp"
 
 include(":app")
