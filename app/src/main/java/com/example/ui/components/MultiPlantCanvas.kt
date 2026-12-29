@@ -116,7 +116,7 @@ fun MultiPlantSchematicCanvas(
             MultiHotSpot("w_back", 0.53f, 0.68f),
             MultiHotSpot("w_net", 0.84f, 0.50f),
         )
-        PlantId.TEPLO_01 -> emptyList()
+        else -> emptyList()
     }
 
     val shape = RoundedCornerShape(14.dp)
@@ -157,7 +157,7 @@ fun MultiPlantSchematicCanvas(
                 PlantId.CEMENT_03 -> drawCement(state, phase, spin, pulse, measurer)
                 PlantId.BOILER_04 -> drawBoiler(state, phase, spin, pulse, wave, measurer)
                 PlantId.WATER_05 -> drawWater(state, phase, spin, pulse, wave, measurer)
-                PlantId.TEPLO_01 -> Unit
+                else -> Unit
             }
         }
     }

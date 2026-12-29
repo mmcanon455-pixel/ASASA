@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.game.EXTENDED_PLANT_SPECS
+import com.example.game.ExtendedPlantEngine
+import com.example.game.ExtendedPlantState
 import com.example.game.MultiPlantEngine
 import com.example.game.MultiPlantState
 import com.example.game.PROCESS_TARGETS
@@ -55,6 +58,7 @@ fun TrendsScreen(
     plant: PlantId,
     teploState: ScadaState,
     multiState: MultiPlantState,
+    extState: ExtendedPlantState,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -70,33 +74,70 @@ fun TrendsScreen(
             color = TextPrimary,
         )
 
-        if (plant == PlantId.TEPLO_01) {
-            TrendChartCard("Температура реактора T-201", "${teploState.tempR201.toInt()} °C", "НОРМА: 72–98 °C", FluidHot, teploState.history, 20f, 130f, PROCESS_TARGETS.tempMin, PROCESS_TARGETS.tempMax) { it.tempC }
-            TrendChartCard("Давление в аппарате P-201", "${String.format("%.2f", teploState.pressureP201)} бар", "НОРМА: 2.8–5.5 бар", ScadaCyan, teploState.history, 0f, 8.5f, PROCESS_TARGETS.pressureMin, PROCESS_TARGETS.pressureMax) { it.pressureBar }
-            DualLevelChartCard(teploState.history, teploState.levelR201, teploState.levelT101)
-        } else {
-            val configs = MultiPlantEngine.trendConfigsFor(plant)
-            val colors = listOf(ScadaCyan, ScadaAmber, StatusNormal)
-            val extractors: List<(TrendPoint) -> Float> = listOf(
-                { it.tempC },
-                { it.pressureBar },
-                { it.levelReactor },
-            )
-            configs.forEachIndexed { i, cfg ->
-                val latest = multiState.history.lastOrNull()?.let(extractors[i]) ?: 0f
-                val valStr = if (cfg.maxVal <= 10f) String.format("%.2f %s", latest, cfg.unit) else "${latest.toInt()} ${cfg.unit}"
-                TrendChartCard(
-                    title = cfg.title,
-                    valueText = valStr,
-                    rangeText = cfg.rangeLabel,
-                    lineColor = colors[i],
-                    points = multiState.history,
-                    minVal = cfg.minVal,
-                    maxVal = cfg.maxVal,
-                    bandMin = cfg.bandMin,
-                    bandMax = cfg.bandMax,
-                    extractor = extractors[i],
+        when {
+            plant == PlantId.TEPLO_01 -> {
+                TrendChartCard("Температура реактора T-201", "${teploState.tempR201.toInt()} °C", "НОРМА: 72–98 °C", FluidHot, teploState.history, 20f, 130f, PROCESS_TARGETS.tempMin, PROCESS_TARGETS.tempMax) { it.tempC }
+                TrendChartCard("Давление в аппарате P-201", "${String.format("%.2f", teploState.pressureP201)} бар", "НОРМА: 2.8–5.5 бар", ScadaCyan, teploState.history, 0f, 8.5f, PROCESS_TARGETS.pressureMin, PROCESS_TARGETS.pressureMax) { it.pressureBar }
+                DualLevelChartCard(teploState.history, teploState.levelR201, teploState.levelT101)
+            }
+            plant.isExtendedPidPlant -> {
+                val spec = EXTENDED_PLANT_SPECS.getValue(plant)
+                val configs = ExtendedPlantEngine.trendConfigsFor(plant)
+                val colors = listOf(Color(spec.accentHex), ScadaCyan, StatusNormal)
+                val setpoints = listOf(extState.pidTempSp, extState.pidPressSp, null)
+                val autoFlags = listOf(extState.pidTempAuto, extState.pidPressAuto, false)
+                val extractors: List<(TrendPoint) -> Float> = listOf(
+                    { it.tempC },
+                    { it.pressureBar },
+                    { it.levelReactor },
                 )
+                configs.forEachIndexed { i, cfg ->
+                    val latest = extState.history.lastOrNull()?.let(extractors[i]) ?: 0f
+                    val valStr = if (cfg.maxVal <= 15f) String.format("%.2f %s", latest, cfg.unit) else "${String.format("%.1f", latest)} ${cfg.unit}"
+                    val sp = setpoints[i]
+                    val rangeLabel = if (sp != null) {
+                        val spStr = if (cfg.maxVal <= 15f) String.format("%.2f", sp) else String.format("%.1f", sp)
+                        "${cfg.rangeLabel} • SP $spStr${if (autoFlags[i]) " (АВТО)" else ""}"
+                    } else cfg.rangeLabel
+                    TrendChartCard(
+                        title = cfg.title,
+                        valueText = valStr,
+                        rangeText = rangeLabel,
+                        lineColor = colors[i],
+                        points = extState.history,
+                        minVal = cfg.minVal,
+                        maxVal = cfg.maxVal,
+                        bandMin = cfg.bandMin,
+                        bandMax = cfg.bandMax,
+                        setpoint = sp,
+                        extractor = extractors[i],
+                    )
+                }
+            }
+            else -> {
+                val configs = MultiPlantEngine.trendConfigsFor(plant)
+                val colors = listOf(ScadaCyan, ScadaAmber, StatusNormal)
+                val extractors: List<(TrendPoint) -> Float> = listOf(
+                    { it.tempC },
+                    { it.pressureBar },
+                    { it.levelReactor },
+                )
+                configs.forEachIndexed { i, cfg ->
+                    val latest = multiState.history.lastOrNull()?.let(extractors[i]) ?: 0f
+                    val valStr = if (cfg.maxVal <= 10f) String.format("%.2f %s", latest, cfg.unit) else "${latest.toInt()} ${cfg.unit}"
+                    TrendChartCard(
+                        title = cfg.title,
+                        valueText = valStr,
+                        rangeText = cfg.rangeLabel,
+                        lineColor = colors[i],
+                        points = multiState.history,
+                        minVal = cfg.minVal,
+                        maxVal = cfg.maxVal,
+                        bandMin = cfg.bandMin,
+                        bandMax = cfg.bandMax,
+                        extractor = extractors[i],
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -114,6 +155,7 @@ private fun TrendChartCard(
     maxVal: Float,
     bandMin: Float,
     bandMax: Float,
+    setpoint: Float? = null,
     extractor: (TrendPoint) -> Float,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -153,6 +195,11 @@ private fun TrendChartCard(
             val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
             drawLine(StatusNormal.copy(alpha = 0.55f), Offset(0f, bTop), Offset(w, bTop), 1.2f, pathEffect = dash)
             drawLine(StatusNormal.copy(alpha = 0.55f), Offset(0f, bBot), Offset(w, bBot), 1.2f, pathEffect = dash)
+            if (setpoint != null) {
+                val spY = yFor(setpoint)
+                val spDash = PathEffect.dashPathEffect(floatArrayOf(12f, 6f))
+                drawLine(ScadaAmber, Offset(0f, spY), Offset(w, spY), 1.8.dp.toPx(), pathEffect = spDash)
+            }
             if (points.size >= 2) {
                 val path = Path()
                 points.forEachIndexed { idx, pt ->

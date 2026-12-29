@@ -25,8 +25,10 @@ data class UiState(
     val selectedScenario: ShiftScenario = buildScenarioForPlant(PlantId.TEPLO_01, DifficultyTier.EASY),
     val scada: ScadaState = ScadaState(),
     val multi: MultiPlantState = MultiPlantState(),
+    val ext: ExtendedPlantState = ExtendedPlantState(),
     val isMuted: Boolean = false,
     val showHelp: Boolean = false,
+    val showFaq: Boolean = false,
     val plantBestScores: Map<PlantId, Int> = emptyMap(),
     val plantCompleted: Set<PlantId> = emptySet(),
     val unackedAlarmCount: Int = 0,
@@ -99,9 +101,13 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             ),
         )
 
-        val multiInit = if (plant != PlantId.TEPLO_01) {
+        val multiInit = if (!plant.isExtendedPidPlant && plant != PlantId.TEPLO_01) {
             MultiPlantEngine.initialState(plant, scenario).copy(alarmLog = initialLog)
         } else MultiPlantState()
+
+        val extInit = if (plant.isExtendedPidPlant) {
+            ExtendedPlantEngine.initialState(plant, scenario).copy(alarmLog = initialLog)
+        } else ExtendedPlantState()
 
         _uiState.update {
             it.copy(
@@ -112,6 +118,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
                 selectedDifficulty = tier,
                 selectedScenario = scenario,
                 showHelp = false,
+                showFaq = false,
                 scada = ScadaState(
                     remainingSec = scenario.durationSec,
                     alarmLog = initialLog,
@@ -119,6 +126,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
                     selectedEquipment = EquipmentId.HEATER,
                 ),
                 multi = multiInit,
+                ext = extInit,
                 unackedAlarmCount = 0,
                 activeFaultCount = 0,
             )
@@ -157,6 +165,11 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowHelp(show: Boolean) {
         audio.playClick(show)
         _uiState.update { it.copy(showHelp = show) }
+    }
+
+    fun setShowFaq(show: Boolean) {
+        audio.playClick(show)
+        _uiState.update { it.copy(showFaq = show) }
     }
 
     fun toggleMute() {
@@ -421,17 +434,163 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Extended PID Plants (NEFT_06 .. BIOGAS_15) ---
+
+    fun selectExtControl(id: String) {
+        audio.playClick(true)
+        _uiState.update { it.copy(ext = it.ext.copy(selectedControlId = id)) }
+    }
+
+    fun setExtControlValue(id: String, value: Float) {
+        _uiState.update { ui ->
+            ui.copy(ext = ExtendedPlantEngine.applyValue(ui.ext, id, value))
+        }
+    }
+
+    fun toggleExtPump() {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            ui.copy(ext = ExtendedPlantEngine.togglePump(ui.ext))
+        }
+    }
+
+    fun toggleExtPidTempAuto() {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            val e = ui.ext
+            val nextAuto = !e.pidTempAuto
+            ui.copy(
+                ext = e.copy(
+                    pidTempAuto = nextAuto,
+                    pidTempIntegral = 0f,
+                    pidTempLastErr = 0f,
+                    alarmLog = prependLog(
+                        e.alarmLog,
+                        e.elapsedSec,
+                        AlarmSeverity.INFO,
+                        "ПИД-T",
+                        if (nextAuto) "Включён АВТО ПИД температуры (SP ${String.format("%.1f", e.pidTempSp)})" else "ПИД температуры переведён в РУЧНОЙ",
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun adjustExtPidTempSp(delta: Float) {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            if (!ui.selectedPlant.isExtendedPidPlant) return@update ui
+            val spec = EXTENDED_PLANT_SPECS.getValue(ui.selectedPlant)
+            val nextSp = (ui.ext.pidTempSp + delta).coerceIn(spec.tempMin, spec.tempMax)
+            ui.copy(ext = ui.ext.copy(pidTempSp = nextSp))
+        }
+    }
+
+    fun cycleExtPidTempGain() {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            ui.copy(ext = ui.ext.copy(pidTempGainPreset = (ui.ext.pidTempGainPreset + 1) % 3))
+        }
+    }
+
+    fun toggleExtPidPressAuto() {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            val e = ui.ext
+            val nextAuto = !e.pidPressAuto
+            ui.copy(
+                ext = e.copy(
+                    pidPressAuto = nextAuto,
+                    pidPressIntegral = 0f,
+                    pidPressLastErr = 0f,
+                    alarmLog = prependLog(
+                        e.alarmLog,
+                        e.elapsedSec,
+                        AlarmSeverity.INFO,
+                        "ПИД-P",
+                        if (nextAuto) "Включён АВТО ПИД давления (SP ${String.format("%.1f", e.pidPressSp)})" else "ПИД давления переведён в РУЧНОЙ",
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun adjustExtPidPressSp(delta: Float) {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            if (!ui.selectedPlant.isExtendedPidPlant) return@update ui
+            val spec = EXTENDED_PLANT_SPECS.getValue(ui.selectedPlant)
+            val nextSp = (ui.ext.pidPressSp + delta).coerceIn(spec.pressMin, spec.pressMax)
+            ui.copy(ext = ui.ext.copy(pidPressSp = nextSp))
+        }
+    }
+
+    fun cycleExtPidPressGain() {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            ui.copy(ext = ui.ext.copy(pidPressGainPreset = (ui.ext.pidPressGainPreset + 1) % 3))
+        }
+    }
+
+    fun fixExtFaultByControl(controlId: String) {
+        val f = _uiState.value.ext.activeFaults.firstOrNull { it.targetControlId == controlId } ?: return
+        handleExtFaultAction(f)
+    }
+
+    fun acknowledgeExtFault(faultId: Long) {
+        audio.playAck()
+        _uiState.update { ui ->
+            val e = ui.ext
+            val target = e.activeFaults.firstOrNull { it.id == faultId }
+            val updFaults = e.activeFaults.map { if (it.id == faultId) it.copy(acknowledged = true) else it }
+            val updLog = e.alarmLog.map {
+                if (target != null && it.tag == target.targetTag && !it.acknowledged) it.copy(acknowledged = true) else it
+            }
+            recalcCounts(ui.copy(ext = e.copy(activeFaults = updFaults, alarmLog = updLog)))
+        }
+        syncAlarmSound()
+    }
+
+    fun handleExtFaultAction(fault: GenericFault) {
+        selectExtControl(fault.targetControlId)
+        if (fault.requiresManualFix) {
+            var completedFix = false
+            _uiState.update { ui ->
+                val logs = mutableListOf<Triple<AlarmSeverity, String, String>>()
+                val (upd, fixed) = ExtendedPlantEngine.fixFault(ui.selectedPlant, ui.ext, fault.id) { sev, tag, msg ->
+                    logs.add(Triple(sev, tag, msg))
+                }
+                completedFix = fixed
+                val finalLog = logs.fold(upd.alarmLog) { acc, (sev, tag, msg) ->
+                    prependLog(acc, upd.elapsedSec, sev, tag, msg)
+                }
+                recalcCounts(ui.copy(ext = upd.copy(alarmLog = finalLog)))
+            }
+            if (completedFix) audio.playReset() else audio.playClick(true)
+            syncAlarmSound()
+        } else if (_uiState.value.activeTab != GameTab.SCADA) {
+            setTab(GameTab.SCADA)
+        }
+    }
+
     // --- Shared Alarm / ESD Controls ---
 
     fun acknowledgeAllAlarms() {
         audio.playAck()
         _uiState.update { ui ->
-            if (ui.selectedPlant == PlantId.TEPLO_01) {
-                val s = ui.scada
-                recalcCounts(ui.copy(scada = s.copy(activeFaults = s.activeFaults.map { it.copy(acknowledged = true) }, alarmLog = s.alarmLog.map { it.copy(acknowledged = true) })))
-            } else {
-                val m = ui.multi
-                recalcCounts(ui.copy(multi = m.copy(activeFaults = m.activeFaults.map { it.copy(acknowledged = true) }, alarmLog = m.alarmLog.map { it.copy(acknowledged = true) })))
+            when {
+                ui.selectedPlant == PlantId.TEPLO_01 -> {
+                    val s = ui.scada
+                    recalcCounts(ui.copy(scada = s.copy(activeFaults = s.activeFaults.map { it.copy(acknowledged = true) }, alarmLog = s.alarmLog.map { it.copy(acknowledged = true) })))
+                }
+                ui.selectedPlant.isExtendedPidPlant -> {
+                    val e = ui.ext
+                    recalcCounts(ui.copy(ext = e.copy(activeFaults = e.activeFaults.map { it.copy(acknowledged = true) }, alarmLog = e.alarmLog.map { it.copy(acknowledged = true) })))
+                }
+                else -> {
+                    val m = ui.multi
+                    recalcCounts(ui.copy(multi = m.copy(activeFaults = m.activeFaults.map { it.copy(acknowledged = true) }, alarmLog = m.alarmLog.map { it.copy(acknowledged = true) })))
+                }
             }
         }
         syncAlarmSound()
@@ -440,39 +599,52 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
     fun triggerEmergencyShutdown() {
         audio.playEsdTrip()
         _uiState.update { ui ->
-            if (ui.selectedPlant == PlantId.TEPLO_01) {
-                val s = ui.scada
-                recalcCounts(
-                    ui.copy(
-                        scada = s.copy(
-                            heaterPower = 0f,
-                            pumpH101On = false,
-                            pumpH102On = true,
-                            pumpH102Speed = 100f,
-                            valveV101 = 0f,
-                            valveV102 = 0f,
-                            valveV103 = if (s.v103JammedAt == null) 100f else s.valveV103,
-                            valveV104 = 0f,
-                            valveV105 = 100f,
-                            autoModes = mapOf(
-                                EquipmentId.V101 to ControlMode.MANUAL,
-                                EquipmentId.HEATER to ControlMode.MANUAL,
-                                EquipmentId.V103 to ControlMode.MANUAL,
-                                EquipmentId.H101 to ControlMode.MANUAL,
+            when {
+                ui.selectedPlant == PlantId.TEPLO_01 -> {
+                    val s = ui.scada
+                    recalcCounts(
+                        ui.copy(
+                            scada = s.copy(
+                                heaterPower = 0f,
+                                pumpH101On = false,
+                                pumpH102On = true,
+                                pumpH102Speed = 100f,
+                                valveV101 = 0f,
+                                valveV102 = 0f,
+                                valveV103 = if (s.v103JammedAt == null) 100f else s.valveV103,
+                                valveV104 = 0f,
+                                valveV105 = 100f,
+                                autoModes = mapOf(
+                                    EquipmentId.V101 to ControlMode.MANUAL,
+                                    EquipmentId.HEATER to ControlMode.MANUAL,
+                                    EquipmentId.V103 to ControlMode.MANUAL,
+                                    EquipmentId.H101 to ControlMode.MANUAL,
+                                ),
+                                alarmLog = prependLog(s.alarmLog, s.elapsedSec, AlarmSeverity.WARNING, "ПАЗ / АО", "Аварийный останов ТЕПЛО-01"),
                             ),
-                            alarmLog = prependLog(s.alarmLog, s.elapsedSec, AlarmSeverity.WARNING, "ПАЗ / АО", "Аварийный останов ТЕПЛО-01"),
                         ),
-                    ),
-                )
-            } else {
-                val m = MultiPlantEngine.emergencyShutdown(ui.selectedPlant, ui.multi)
-                recalcCounts(
-                    ui.copy(
-                        multi = m.copy(
-                            alarmLog = prependLog(m.alarmLog, m.elapsedSec, AlarmSeverity.WARNING, "ПАЗ / АО", "Аварийный останов ${ui.selectedPlant.code}"),
+                    )
+                }
+                ui.selectedPlant.isExtendedPidPlant -> {
+                    val e = ExtendedPlantEngine.emergencyShutdown(ui.ext)
+                    recalcCounts(
+                        ui.copy(
+                            ext = e.copy(
+                                alarmLog = prependLog(e.alarmLog, e.elapsedSec, AlarmSeverity.WARNING, "ПАЗ / АО", "Аварийный останов ${ui.selectedPlant.code}"),
+                            ),
                         ),
-                    ),
-                )
+                    )
+                }
+                else -> {
+                    val m = MultiPlantEngine.emergencyShutdown(ui.selectedPlant, ui.multi)
+                    recalcCounts(
+                        ui.copy(
+                            multi = m.copy(
+                                alarmLog = prependLog(m.alarmLog, m.elapsedSec, AlarmSeverity.WARNING, "ПАЗ / АО", "Аварийный останов ${ui.selectedPlant.code}"),
+                            ),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -492,10 +664,10 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
                 val currentUi = _uiState.value
                 if (currentUi.screen != AppScreen.GAME || currentUi.gamePhase != GamePhase.RUNNING) continue
 
-                if (currentUi.selectedPlant == PlantId.TEPLO_01) {
-                    stepTeploTick(currentUi, dt)
-                } else {
-                    stepMultiTick(currentUi, dt)
+                when {
+                    currentUi.selectedPlant == PlantId.TEPLO_01 -> stepTeploTick(currentUi, dt)
+                    currentUi.selectedPlant.isExtendedPidPlant -> stepExtendedTick(currentUi, dt)
+                    else -> stepMultiTick(currentUi, dt)
                 }
             }
         }
@@ -553,7 +725,38 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             nextFaultAtSec = nextMulti.elapsedSec + nextInterval(currentUi.selectedScenario)
         }
 
-        finishTick(currentUi, result.phaseOverride, nextMulti.score, nextScada = null, nextMulti = nextMulti)
+        finishTick(currentUi, result.phaseOverride, nextMulti.score, nextScada = null, nextMulti = nextMulti, nextExt = null)
+    }
+
+    private fun stepExtendedTick(currentUi: UiState, dt: Float) {
+        val pendingLogs = mutableListOf<Triple<AlarmSeverity, String, String>>()
+        val result = ExtendedPlantEngine.step(
+            plant = currentUi.selectedPlant,
+            current = currentUi.ext,
+            scenario = currentUi.selectedScenario,
+            dt = dt,
+            onLog = { sev, tag, msg -> pendingLogs.add(Triple(sev, tag, msg)) },
+        )
+        var nextExt = result.state
+        for ((sev, tag, msg) in pendingLogs) {
+            nextExt = nextExt.copy(alarmLog = prependLog(nextExt.alarmLog, nextExt.elapsedSec, sev, tag, msg))
+        }
+
+        if (nextExt.elapsedSec >= nextFaultAtSec && nextExt.activeFaults.size < 2 && result.phaseOverride == null) {
+            val faultLogs = mutableListOf<Triple<AlarmSeverity, String, String>>()
+            nextExt = ExtendedPlantEngine.injectFault(
+                plant = currentUi.selectedPlant,
+                s = nextExt,
+                nextId = { faultIdCounter++ },
+                onLog = { sev, tag, msg -> faultLogs.add(Triple(sev, tag, msg)) },
+            )
+            for ((sev, tag, msg) in faultLogs) {
+                nextExt = nextExt.copy(alarmLog = prependLog(nextExt.alarmLog, nextExt.elapsedSec, sev, tag, msg))
+            }
+            nextFaultAtSec = nextExt.elapsedSec + nextInterval(currentUi.selectedScenario)
+        }
+
+        finishTick(currentUi, result.phaseOverride, nextExt.score, nextScada = null, nextMulti = null, nextExt = nextExt)
     }
 
     private fun finishTick(
@@ -562,6 +765,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         score: Int,
         nextScada: ScadaState?,
         nextMulti: MultiPlantState?,
+        nextExt: ExtendedPlantState? = null,
     ) {
         val nextPhase = phaseOverride ?: currentUi.gamePhase
         if (nextPhase == GamePhase.WON) {
@@ -579,6 +783,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             val updated = ui.copy(
                 scada = nextScada ?: ui.scada,
                 multi = nextMulti ?: ui.multi,
+                ext = nextExt ?: ui.ext,
                 gamePhase = nextPhase,
                 plantBestScores = if (nextPhase != GamePhase.RUNNING) PlantId.entries.associateWith { storage.getPlantBestScore(it) } else ui.plantBestScores,
                 plantCompleted = if (nextPhase == GamePhase.WON) ui.plantCompleted + ui.selectedPlant else ui.plantCompleted,
@@ -648,12 +853,19 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun recalcCounts(ui: UiState): UiState {
-        return if (ui.selectedPlant == PlantId.TEPLO_01) {
-            val u = maxOf(ui.scada.activeFaults.count { !it.acknowledged }, ui.scada.alarmLog.count { !it.acknowledged && !it.cleared })
-            ui.copy(unackedAlarmCount = u, activeFaultCount = ui.scada.activeFaults.size)
-        } else {
-            val u = maxOf(ui.multi.activeFaults.count { !it.acknowledged }, ui.multi.alarmLog.count { !it.acknowledged && !it.cleared })
-            ui.copy(unackedAlarmCount = u, activeFaultCount = ui.multi.activeFaults.size)
+        return when {
+            ui.selectedPlant == PlantId.TEPLO_01 -> {
+                val u = maxOf(ui.scada.activeFaults.count { !it.acknowledged }, ui.scada.alarmLog.count { !it.acknowledged && !it.cleared })
+                ui.copy(unackedAlarmCount = u, activeFaultCount = ui.scada.activeFaults.size)
+            }
+            ui.selectedPlant.isExtendedPidPlant -> {
+                val u = maxOf(ui.ext.activeFaults.count { !it.acknowledged }, ui.ext.alarmLog.count { !it.acknowledged && !it.cleared })
+                ui.copy(unackedAlarmCount = u, activeFaultCount = ui.ext.activeFaults.size)
+            }
+            else -> {
+                val u = maxOf(ui.multi.activeFaults.count { !it.acknowledged }, ui.multi.alarmLog.count { !it.acknowledged && !it.cleared })
+                ui.copy(unackedAlarmCount = u, activeFaultCount = ui.multi.activeFaults.size)
+            }
         }
     }
 
@@ -663,24 +875,39 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             audio.setAlarmMode(AlarmSoundMode.NONE)
             return
         }
-        val mode = if (ui.selectedPlant == PlantId.TEPLO_01) {
-            val s = ui.scada
-            val crit = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.CRITICAL } ||
-                s.tempR201 >= PROCESS_TARGETS.tempCritHigh || s.pressureP201 >= PROCESS_TARGETS.pressureCritHigh
-            val warn = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.WARNING }
-            when {
-                crit -> AlarmSoundMode.CRITICAL
-                warn -> AlarmSoundMode.WARNING
-                else -> AlarmSoundMode.NONE
+        val mode = when {
+            ui.selectedPlant == PlantId.TEPLO_01 -> {
+                val s = ui.scada
+                val crit = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.CRITICAL } ||
+                    s.tempR201 >= PROCESS_TARGETS.tempCritHigh || s.pressureP201 >= PROCESS_TARGETS.pressureCritHigh
+                val warn = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.WARNING }
+                when {
+                    crit -> AlarmSoundMode.CRITICAL
+                    warn -> AlarmSoundMode.WARNING
+                    else -> AlarmSoundMode.NONE
+                }
             }
-        } else {
-            val m = ui.multi
-            val crit = m.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.CRITICAL }
-            val warn = m.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.WARNING }
-            when {
-                crit -> AlarmSoundMode.CRITICAL
-                warn -> AlarmSoundMode.WARNING
-                else -> AlarmSoundMode.NONE
+            ui.selectedPlant.isExtendedPidPlant -> {
+                val e = ui.ext
+                val spec = EXTENDED_PLANT_SPECS.getValue(ui.selectedPlant)
+                val crit = e.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.CRITICAL } ||
+                    e.temp >= spec.tempCritHigh || e.temp <= spec.tempCritLow || e.press >= spec.pressCritHigh
+                val warn = e.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.WARNING }
+                when {
+                    crit -> AlarmSoundMode.CRITICAL
+                    warn -> AlarmSoundMode.WARNING
+                    else -> AlarmSoundMode.NONE
+                }
+            }
+            else -> {
+                val m = ui.multi
+                val crit = m.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.CRITICAL }
+                val warn = m.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.WARNING }
+                when {
+                    crit -> AlarmSoundMode.CRITICAL
+                    warn -> AlarmSoundMode.WARNING
+                    else -> AlarmSoundMode.NONE
+                }
             }
         }
         audio.setAlarmMode(mode)

@@ -19,7 +19,7 @@ object MultiPlantEngine {
             PlantId.CEMENT_03 -> "f_clinker"
             PlantId.BOILER_04 -> "fuel"
             PlantId.WATER_05 -> "w_chlor"
-            PlantId.TEPLO_01 -> ""
+            else -> ""
         }
         val base = MultiPlantState(
             selectedControlId = defaultCtrl,
@@ -31,7 +31,7 @@ object MultiPlantEngine {
             PlantId.CEMENT_03 -> TrendPoint(0f, base.cClinkerPct, base.cMillTemp, base.cGypsumPct, base.cAdditivesPct)
             PlantId.BOILER_04 -> TrendPoint(0f, base.bSteamTemp, base.bSteamPressure, base.bDrumLevel, base.bPowerMw)
             PlantId.WATER_05 -> TrendPoint(0f, base.wNetworkPressure, base.wChlorineMgL, base.wClearTankLevel, base.wFilterClog)
-            PlantId.TEPLO_01 -> TrendPoint(0f, 84f, 4f, 56f, 64f)
+            else -> TrendPoint(0f, 84f, 4f, 56f, 64f)
         }
         return base.copy(history = listOf(firstPt))
     }
@@ -48,7 +48,7 @@ object MultiPlantEngine {
             PlantId.CEMENT_03 -> stepCement(current, dt, onLog)
             PlantId.BOILER_04 -> stepBoiler(current, dt, onLog)
             PlantId.WATER_05 -> stepWater(current, dt, onLog)
-            PlantId.TEPLO_01 -> current
+            else -> current
         }
 
         val elapsed = current.elapsedSec + dt
@@ -61,7 +61,7 @@ object MultiPlantEngine {
                 PlantId.CEMENT_03 -> TrendPoint(elapsed, next.cClinkerPct, next.cMillTemp, next.cGypsumPct, next.cAdditivesPct)
                 PlantId.BOILER_04 -> TrendPoint(elapsed, next.bSteamTemp, next.bSteamPressure, next.bDrumLevel, next.bPowerMw)
                 PlantId.WATER_05 -> TrendPoint(elapsed, next.wNetworkPressure, next.wChlorineMgL, next.wClearTankLevel, next.wFilterClog)
-                PlantId.TEPLO_01 -> TrendPoint(elapsed, 84f, 4f, 56f, 64f)
+                else -> TrendPoint(elapsed, 84f, 4f, 56f, 64f)
             }
             (current.history + pt).takeLast(90)
         } else current.history
@@ -540,7 +540,7 @@ object MultiPlantEngine {
                 GenericFault(nextId(), "CHLOR_SURGE", "Передозировка хлора ХЛ-1", "Прикройте дозатор ХЛ-1 немедленно", "w_chlor", "ХЛ-1", AlarmSeverity.CRITICAL, 22f, 22f),
                 GenericFault(nextId(), "NET_DROP", "Падение давления в сети", "Откройте V-СЕТЬ и подключите насос Н-2", "w_net", "V-СЕТЬ", AlarmSeverity.CRITICAL, 22f, 22f),
             )
-            PlantId.TEPLO_01 -> emptyList()
+            else -> emptyList()
         }.filter { it.code !in existing }
 
         if (candidates.isEmpty()) return s
@@ -604,7 +604,7 @@ object MultiPlantEngine {
                 "w_net" -> s.copy(wNetworkValve = v)
                 else -> s
             }
-            PlantId.TEPLO_01 -> s
+            else -> s
         }
     }
 
@@ -630,7 +630,7 @@ object MultiPlantEngine {
             "w_p2" -> s.copy(wPump2On = !s.wPump2On)
             else -> s
         }
-        PlantId.TEPLO_01 -> s
+        else -> s
     }
 
     fun fixFault(
@@ -673,7 +673,7 @@ object MultiPlantEngine {
         PlantId.CEMENT_03 -> s.copy(cFeederClinker = 0f, cFeederGypsum = if (s.cFeederGypsumJamAt == null) 0f else s.cFeederGypsum, cFeederAdditives = 0f, cMillOn = false, cVentValve = 100f)
         PlantId.BOILER_04 -> s.copy(bFuelValve = 0f, bSteamValve = 0f, bReliefValve = 100f, bAirDamper = 100f)
         PlantId.WATER_05 -> s.copy(wPump1On = false, wPump2On = false, wChlorineValve = 0f, wNetworkValve = 0f)
-        PlantId.TEPLO_01 -> s
+        else -> s
     }
 
     fun controlsFor(plant: PlantId, s: MultiPlantState): List<GenericControlUi> = when (plant) {
@@ -710,7 +710,7 @@ object MultiPlantEngine {
             GenericControlUi("w_back", "ПРОМ", "Промывка фильтра Ф-101", s.wBackwashValve, "${s.wBackwashValve.toInt()}%", "Загрязнение: ${s.wFilterClog.toInt()}% (очист. <78%)", isWarning = s.wFilterClog > 75f, isAccentAmber = s.wBackwashValve > 10f),
             GenericControlUi("w_net", "V-СЕТЬ", "Подача в город", s.wNetworkValve, "${s.wNetworkValve.toInt()}%", "P сети: ${String.format("%.1f", s.wNetworkPressure)} бар (3.0–5.6)"),
         )
-        PlantId.TEPLO_01 -> emptyList()
+        else -> emptyList()
     }
 
     fun trendConfigsFor(plant: PlantId): List<TrendChartConfig> = when (plant) {
@@ -734,6 +734,6 @@ object MultiPlantEngine {
             TrendChartConfig("Остаточный хлор", "мг/л", "НОРМА: 0.35–1.25", 0f, 2.8f, 0.35f, 1.25f),
             TrendChartConfig("Уровень РЧВ-1", "%", "НОРМА: 22–92%", 0f, 100f, 22f, 92f),
         )
-        PlantId.TEPLO_01 -> emptyList()
+        else -> emptyList()
     }
 }

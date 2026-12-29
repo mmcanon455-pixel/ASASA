@@ -51,6 +51,8 @@ import com.example.game.PlantId
 import com.example.game.UiState
 import com.example.ui.components.AlarmBanner
 import com.example.ui.components.EquipmentControlDeck
+import com.example.ui.components.ExtendedPlantControlDeck
+import com.example.ui.components.ExtendedPlantSchematicCanvas
 import com.example.ui.components.GenericAlarmBanner
 import com.example.ui.components.MultiPlantControlDeck
 import com.example.ui.components.MultiPlantSchematicCanvas
@@ -92,11 +94,26 @@ fun GameScreen(
     onFixMultiFaultByControl: (String) -> Unit,
     onAcknowledgeMultiFault: (Long) -> Unit,
     onQuickActionMultiFault: (GenericFault) -> Unit,
+    // Extended PID-plant callbacks
+    onSelectExtControl: (String) -> Unit,
+    onExtValueChange: (String, Float) -> Unit,
+    onToggleExtPump: () -> Unit,
+    onFixExtFaultByControl: (String) -> Unit,
+    onAcknowledgeExtFault: (Long) -> Unit,
+    onQuickActionExtFault: (GenericFault) -> Unit,
+    onToggleExtPidTempAuto: () -> Unit,
+    onAdjustExtPidTempSp: (Float) -> Unit,
+    onCycleExtPidTempGain: () -> Unit,
+    onToggleExtPidPressAuto: () -> Unit,
+    onAdjustExtPidPressSp: (Float) -> Unit,
+    onCycleExtPidPressGain: () -> Unit,
     // Shared
     onEmergencyShutdown: () -> Unit,
     onAcknowledgeAll: () -> Unit,
+    onExitApp: () -> Unit,
 ) {
     val isTeplo = uiState.selectedPlant == PlantId.TEPLO_01
+    val isExt = uiState.selectedPlant.isExtendedPidPlant
 
     BackHandler {
         when {
@@ -108,64 +125,96 @@ fun GameScreen(
     }
 
     val hudContent: @Composable () -> Unit = {
-        if (isTeplo) {
-            TopHudBar(
-                code = uiState.selectedScenario.code,
-                title = uiState.selectedPlant.title,
-                statusLabel = if (uiState.scada.isInSpec) "НОРМА" else "ВНЕ РЕЖИМА",
-                isInSpec = uiState.scada.isInSpec,
-                delivered = uiState.scada.deliveredM3,
-                quota = uiState.selectedScenario.quotaM3,
-                unitLabel = uiState.selectedPlant.unitLabel,
-                remainingSec = uiState.scada.remainingSec,
-                integrity = uiState.scada.integrity,
-                score = uiState.scada.score,
-                isMuted = uiState.isMuted,
-                onToggleMute = onToggleMute,
-                onOpenHelp = onOpenHelp,
-                onPause = onPause,
-            )
-            AlarmBanner(
-                activeFaults = uiState.scada.activeFaults,
-                onAcknowledge = onAcknowledgeFault,
-                onQuickAction = onQuickActionFault,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        } else {
-            TopHudBar(
-                code = uiState.selectedScenario.code,
-                title = uiState.selectedPlant.title,
-                statusLabel = uiState.multi.statusBadgeText,
-                isInSpec = uiState.multi.isInSpec,
-                delivered = uiState.multi.delivered,
-                quota = uiState.multi.quota,
-                unitLabel = uiState.selectedPlant.unitLabel,
-                remainingSec = uiState.multi.remainingSec,
-                integrity = uiState.multi.integrity,
-                score = uiState.multi.score,
-                isMuted = uiState.isMuted,
-                onToggleMute = onToggleMute,
-                onOpenHelp = onOpenHelp,
-                onPause = onPause,
-            )
-            GenericAlarmBanner(
-                activeFaults = uiState.multi.activeFaults,
-                onAcknowledge = onAcknowledgeMultiFault,
-                onQuickAction = onQuickActionMultiFault,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+        when {
+            isTeplo -> {
+                TopHudBar(
+                    code = uiState.selectedScenario.code,
+                    title = uiState.selectedPlant.title,
+                    statusLabel = if (uiState.scada.isInSpec) "НОРМА" else "ВНЕ РЕЖИМА",
+                    isInSpec = uiState.scada.isInSpec,
+                    delivered = uiState.scada.deliveredM3,
+                    quota = uiState.selectedScenario.quotaM3,
+                    unitLabel = uiState.selectedPlant.unitLabel,
+                    remainingSec = uiState.scada.remainingSec,
+                    integrity = uiState.scada.integrity,
+                    score = uiState.scada.score,
+                    isMuted = uiState.isMuted,
+                    onToggleMute = onToggleMute,
+                    onOpenHelp = onOpenHelp,
+                    onPause = onPause,
+                )
+                AlarmBanner(
+                    activeFaults = uiState.scada.activeFaults,
+                    onAcknowledge = onAcknowledgeFault,
+                    onQuickAction = onQuickActionFault,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            isExt -> {
+                TopHudBar(
+                    code = uiState.selectedScenario.code,
+                    title = uiState.selectedPlant.title,
+                    statusLabel = uiState.ext.statusLabel,
+                    isInSpec = uiState.ext.isInSpec,
+                    delivered = uiState.ext.delivered,
+                    quota = uiState.ext.quota,
+                    unitLabel = uiState.selectedPlant.unitLabel,
+                    remainingSec = uiState.ext.remainingSec,
+                    integrity = uiState.ext.integrity,
+                    score = uiState.ext.score,
+                    isMuted = uiState.isMuted,
+                    onToggleMute = onToggleMute,
+                    onOpenHelp = onOpenHelp,
+                    onPause = onPause,
+                )
+                GenericAlarmBanner(
+                    activeFaults = uiState.ext.activeFaults,
+                    onAcknowledge = onAcknowledgeExtFault,
+                    onQuickAction = onQuickActionExtFault,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            else -> {
+                TopHudBar(
+                    code = uiState.selectedScenario.code,
+                    title = uiState.selectedPlant.title,
+                    statusLabel = uiState.multi.statusBadgeText,
+                    isInSpec = uiState.multi.isInSpec,
+                    delivered = uiState.multi.delivered,
+                    quota = uiState.multi.quota,
+                    unitLabel = uiState.selectedPlant.unitLabel,
+                    remainingSec = uiState.multi.remainingSec,
+                    integrity = uiState.multi.integrity,
+                    score = uiState.multi.score,
+                    isMuted = uiState.isMuted,
+                    onToggleMute = onToggleMute,
+                    onOpenHelp = onOpenHelp,
+                    onPause = onPause,
+                )
+                GenericAlarmBanner(
+                    activeFaults = uiState.multi.activeFaults,
+                    onAcknowledge = onAcknowledgeMultiFault,
+                    onQuickAction = onQuickActionMultiFault,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 
     val schematicView: @Composable (Modifier) -> Unit = { mod ->
-        if (isTeplo) {
-            ScadaSchematicCanvas(
+        when {
+            isTeplo -> ScadaSchematicCanvas(
                 state = uiState.scada,
                 onEquipmentTap = onSelectEquipment,
                 modifier = mod,
             )
-        } else {
-            MultiPlantSchematicCanvas(
+            isExt -> ExtendedPlantSchematicCanvas(
+                plant = uiState.selectedPlant,
+                state = uiState.ext,
+                onControlTap = onSelectExtControl,
+                modifier = mod,
+            )
+            else -> MultiPlantSchematicCanvas(
                 plant = uiState.selectedPlant,
                 state = uiState.multi,
                 onControlTap = onSelectMultiControl,
@@ -175,8 +224,8 @@ fun GameScreen(
     }
 
     val controlsView: @Composable (Modifier) -> Unit = { mod ->
-        if (isTeplo) {
-            EquipmentControlDeck(
+        when {
+            isTeplo -> EquipmentControlDeck(
                 state = uiState.scada,
                 onSelectEquipment = onSelectEquipment,
                 onValveChange = onValveChange,
@@ -189,8 +238,23 @@ fun GameScreen(
                 onEmergencyShutdown = onEmergencyShutdown,
                 modifier = mod,
             )
-        } else {
-            MultiPlantControlDeck(
+            isExt -> ExtendedPlantControlDeck(
+                plant = uiState.selectedPlant,
+                state = uiState.ext,
+                onSelect = onSelectExtControl,
+                onValueChange = onExtValueChange,
+                onTogglePump = onToggleExtPump,
+                onFixFault = onFixExtFaultByControl,
+                onTogglePidTempAuto = onToggleExtPidTempAuto,
+                onAdjustPidTempSp = onAdjustExtPidTempSp,
+                onCyclePidTempGain = onCycleExtPidTempGain,
+                onTogglePidPressAuto = onToggleExtPidPressAuto,
+                onAdjustPidPressSp = onAdjustExtPidPressSp,
+                onCyclePidPressGain = onCycleExtPidPressGain,
+                onEmergencyShutdown = onEmergencyShutdown,
+                modifier = mod,
+            )
+            else -> MultiPlantControlDeck(
                 plant = uiState.selectedPlant,
                 state = uiState.multi,
                 onSelect = onSelectMultiControl,
@@ -203,7 +267,11 @@ fun GameScreen(
         }
     }
 
-    val activeAlarmLog = if (isTeplo) uiState.scada.alarmLog else uiState.multi.alarmLog
+    val activeAlarmLog = when {
+        isTeplo -> uiState.scada.alarmLog
+        isExt -> uiState.ext.alarmLog
+        else -> uiState.multi.alarmLog
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ScadaBgDeep)) {
         val isWide = maxWidth >= 720.dp
@@ -222,7 +290,7 @@ fun GameScreen(
                                 schematicView(Modifier.weight(1.35f).fillMaxHeight())
                                 controlsView(Modifier.weight(1f).verticalScroll(rememberScrollState()))
                             }
-                            GameTab.TRENDS -> TrendsScreen(uiState.selectedPlant, uiState.scada, uiState.multi)
+                            GameTab.TRENDS -> TrendsScreen(uiState.selectedPlant, uiState.scada, uiState.multi, uiState.ext)
                             GameTab.ALARMS -> AlarmJournalScreen(activeAlarmLog, uiState.unackedAlarmCount, onAcknowledgeAll)
                         }
                     }
@@ -249,7 +317,7 @@ fun GameScreen(
                                 controlsView(Modifier.fillMaxWidth())
                                 Spacer(modifier = Modifier.height(6.dp))
                             }
-                            GameTab.TRENDS -> TrendsScreen(uiState.selectedPlant, uiState.scada, uiState.multi)
+                            GameTab.TRENDS -> TrendsScreen(uiState.selectedPlant, uiState.scada, uiState.multi, uiState.ext)
                             GameTab.ALARMS -> AlarmJournalScreen(activeAlarmLog, uiState.unackedAlarmCount, onAcknowledgeAll)
                         }
                     }
@@ -263,18 +331,18 @@ fun GameScreen(
     }
 
     when (uiState.gamePhase) {
-        GamePhase.PAUSED -> PauseDialog(onResume = onPause, onRestart = onRestart, onMenu = onMenu)
+        GamePhase.PAUSED -> PauseDialog(onResume = onPause, onRestart = onRestart, onMenu = onMenu, onExitApp = onExitApp)
         GamePhase.WON, GamePhase.FAILED -> ShiftResultDialog(
             phase = uiState.gamePhase,
             plant = uiState.selectedPlant,
             code = uiState.selectedScenario.code,
-            delivered = if (isTeplo) uiState.scada.deliveredM3 else uiState.multi.delivered,
-            quota = if (isTeplo) uiState.selectedScenario.quotaM3 else uiState.multi.quota,
-            integrity = if (isTeplo) uiState.scada.integrity else uiState.multi.integrity,
-            faultsResolved = if (isTeplo) uiState.scada.faultsResolved else uiState.multi.faultsResolved,
-            alarmsTriggered = if (isTeplo) uiState.scada.alarmsTriggered else uiState.multi.alarmsTriggered,
-            score = if (isTeplo) uiState.scada.score else uiState.multi.score,
-            failureReason = if (isTeplo) uiState.scada.failureReason else uiState.multi.failureReason,
+            delivered = when { isTeplo -> uiState.scada.deliveredM3; isExt -> uiState.ext.delivered; else -> uiState.multi.delivered },
+            quota = when { isTeplo -> uiState.selectedScenario.quotaM3; isExt -> uiState.ext.quota; else -> uiState.multi.quota },
+            integrity = when { isTeplo -> uiState.scada.integrity; isExt -> uiState.ext.integrity; else -> uiState.multi.integrity },
+            faultsResolved = when { isTeplo -> uiState.scada.faultsResolved; isExt -> uiState.ext.faultsResolved; else -> uiState.multi.faultsResolved },
+            alarmsTriggered = when { isTeplo -> uiState.scada.alarmsTriggered; isExt -> uiState.ext.alarmsTriggered; else -> uiState.multi.alarmsTriggered },
+            score = when { isTeplo -> uiState.scada.score; isExt -> uiState.ext.score; else -> uiState.multi.score },
+            failureReason = when { isTeplo -> uiState.scada.failureReason; isExt -> uiState.ext.failureReason; else -> uiState.multi.failureReason },
             onRestart = onRestart,
             onMenu = onMenu,
         )

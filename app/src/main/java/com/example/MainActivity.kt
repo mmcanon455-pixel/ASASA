@@ -30,8 +30,12 @@ class MainActivity : ComponentActivity() {
                         selectedScenario = uiState.selectedScenario,
                         plantBestScores = uiState.plantBestScores,
                         plantCompleted = uiState.plantCompleted,
+                        showFaq = uiState.showFaq,
                         onSelectPlant = viewModel::selectPlant,
                         onSelectDifficulty = viewModel::selectDifficulty,
+                        onOpenFaq = { viewModel.setShowFaq(true) },
+                        onCloseFaq = { viewModel.setShowFaq(false) },
+                        onExitApp = { finishAffinity() },
                         onStartShift = { viewModel.startShift(uiState.selectedPlant, uiState.selectedDifficulty) },
                     )
 
@@ -60,8 +64,21 @@ class MainActivity : ComponentActivity() {
                         onFixMultiFaultByControl = viewModel::fixMultiFaultByControl,
                         onAcknowledgeMultiFault = viewModel::acknowledgeMultiFault,
                         onQuickActionMultiFault = viewModel::handleMultiFaultAction,
+                        onSelectExtControl = viewModel::selectExtControl,
+                        onExtValueChange = viewModel::setExtControlValue,
+                        onToggleExtPump = viewModel::toggleExtPump,
+                        onFixExtFaultByControl = viewModel::fixExtFaultByControl,
+                        onAcknowledgeExtFault = viewModel::acknowledgeExtFault,
+                        onQuickActionExtFault = viewModel::handleExtFaultAction,
+                        onToggleExtPidTempAuto = viewModel::toggleExtPidTempAuto,
+                        onAdjustExtPidTempSp = viewModel::adjustExtPidTempSp,
+                        onCycleExtPidTempGain = viewModel::cycleExtPidTempGain,
+                        onToggleExtPidPressAuto = viewModel::toggleExtPidPressAuto,
+                        onAdjustExtPidPressSp = viewModel::adjustExtPidPressSp,
+                        onCycleExtPidPressGain = viewModel::cycleExtPidPressGain,
                         onEmergencyShutdown = viewModel::triggerEmergencyShutdown,
                         onAcknowledgeAll = viewModel::acknowledgeAllAlarms,
+                        onExitApp = { finishAffinity() },
                     )
                 }
             }

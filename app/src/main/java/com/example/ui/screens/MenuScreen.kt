@@ -22,20 +22,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Factory
+import androidx.compose.material.icons.filled.Forest
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.LocalBar
+import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.OilBarrel
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.game.DifficultyTier
+import com.example.game.EXTENDED_PLANT_SPECS
 import com.example.game.PlantId
 import com.example.game.ShiftScenario
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -75,14 +92,27 @@ fun MenuScreen(
     selectedScenario: ShiftScenario,
     plantBestScores: Map<PlantId, Int>,
     plantCompleted: Set<PlantId>,
+    showFaq: Boolean,
     onSelectPlant: (PlantId) -> Unit,
     onSelectDifficulty: (DifficultyTier) -> Unit,
+    onOpenFaq: () -> Unit,
+    onCloseFaq: () -> Unit,
+    onExitApp: () -> Unit,
     onStartShift: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_scada_hero_1798520233375)
     } else null
+
+    var filterTab by remember { mutableIntStateOf(0) } // 0 = All (15), 1 = Classic (5), 2 = PID (10)
+    val visiblePlants = remember(filterTab) {
+        when (filterTab) {
+            1 -> PlantId.entries.filter { !it.isExtendedPidPlant }
+            2 -> PlantId.entries.filter { it.isExtendedPidPlant }
+            else -> PlantId.entries
+        }
+    }
 
     Box(
         modifier = modifier
@@ -99,6 +129,61 @@ fun MenuScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Top Utility Bar with App Title + FAQ (?) + Exit (X)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "АСУ ТП • 15 МНЕМОСХЕМ",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ScadaCyan,
+                        letterSpacing = 0.8.sp,
+                    )
+                    Text("Пульт диспетчера", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ScadaSurface,
+                        modifier = Modifier
+                            .border(1.dp, ScadaCyan.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
+                    ) {
+                        IconButton(
+                            onClick = onOpenFaq,
+                            modifier = Modifier.testTag("menu_faq_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.HelpOutline,
+                                contentDescription = "FAQ: как играть",
+                                tint = ScadaCyan,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ScadaSurface,
+                        modifier = Modifier
+                            .border(1.dp, StatusCritical.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
+                    ) {
+                        IconButton(
+                            onClick = onExitApp,
+                            modifier = Modifier.testTag("menu_exit_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Закрыть приложение",
+                                tint = StatusCritical,
+                            )
+                        }
+                    }
+                }
+            }
+
             // Hero Banner
             Box(
                 modifier = Modifier
@@ -126,16 +211,16 @@ fun MenuScreen(
                         .padding(14.dp),
                 ) {
                     Text(
-                        text = "SCADA • 5 ПРОИЗВОДСТВЕННЫХ ЛИНИЙ",
+                        text = "SCADA • 15 ЛИНИЙ • ПИД-РЕГУЛЯТОРЫ",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = ScadaCyan,
                         letterSpacing = 1.sp,
                     )
                     Text("АСУ ТП: Диспетчер", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
                     Text(
-                        text = "Выберите технологическую мнемосхему и сложность смены.",
+                        text = "Классические и 10 новых линий с авто ПИД клапанов и температур.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                     )
@@ -180,10 +265,42 @@ fun MenuScreen(
                 }
             }
 
-            // 2. Plant / Mimic Schematic Selector
+            // 2. Plant / Mimic Schematic Filter & Selector
             Text("Технологическая линия (мнемосхема)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
 
-            PlantId.entries.forEach { plant ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val tabs = listOf("Все (15)", "Базовые (5)", "ПИД-линии (10)")
+                tabs.forEachIndexed { idx, label ->
+                    val active = filterTab == idx
+                    val shape = RoundedCornerShape(10.dp)
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(shape)
+                            .border(if (active) 1.6.dp else 1.dp, if (active) ScadaCyan else ScadaBorder, shape)
+                            .clickable { filterTab = idx }
+                            .testTag("plant_filter_$idx"),
+                        color = if (active) ScadaCyan.copy(alpha = 0.16f) else ScadaSurface,
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                            Text(
+                                text = label,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) ScadaCyan else TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            visiblePlants.forEach { plant ->
                 PlantSelectionCard(
                     plant = plant,
                     selected = plant == selectedPlant,
@@ -226,6 +343,10 @@ fun MenuScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
     }
+
+    if (showFaq) {
+        FaqDialog(onClose = onCloseFaq)
+    }
 }
 
 @Composable
@@ -242,8 +363,20 @@ private fun PlantSelectionCard(
         PlantId.CEMENT_03 -> Icons.Default.Factory
         PlantId.BOILER_04 -> Icons.Default.Bolt
         PlantId.WATER_05 -> Icons.Default.WaterDrop
+        PlantId.NEFT_06 -> Icons.Default.OilBarrel
+        PlantId.MILK_07 -> Icons.Default.LocalDrink
+        PlantId.GAS_08 -> Icons.Default.Speed
+        PlantId.GLASS_09 -> Icons.Default.Whatshot
+        PlantId.PAPER_10 -> Icons.Default.Forest
+        PlantId.METAL_11 -> Icons.Default.LocalFireDepartment
+        PlantId.COLD_12 -> Icons.Default.AcUnit
+        PlantId.BREW_13 -> Icons.Default.LocalBar
+        PlantId.HVAC_14 -> Icons.Default.Air
+        PlantId.BIOGAS_15 -> Icons.Default.Eco
     }
-    val tierCol = when (plant.complexityTag) {
+    val tierCol = if (plant.isExtendedPidPlant) {
+        EXTENDED_PLANT_SPECS[plant]?.accentHex?.let { Color(it) } ?: ScadaCyan
+    } else when (plant.complexityTag) {
         "БАЗОВАЯ" -> StatusNormal
         "СРЕДНЯЯ" -> ScadaCyan
         "СЛОЖНАЯ" -> ScadaAmber

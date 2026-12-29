@@ -17,6 +17,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.game.EXTENDED_PLANT_SPECS
 import com.example.game.GamePhase
 import com.example.game.PlantId
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -53,6 +56,7 @@ fun PauseDialog(
     onResume: () -> Unit,
     onRestart: () -> Unit,
     onMenu: () -> Unit,
+    onExitApp: () -> Unit,
 ) {
     Dialog(onDismissRequest = onResume) {
         val shape = RoundedCornerShape(16.dp)
@@ -82,6 +86,14 @@ fun PauseDialog(
                 onClick = onMenu,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pause_menu_button"),
             ) { Text("К выбору мнемосхемы", color = TextSecondary) }
+            OutlinedButton(
+                onClick = onExitApp,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pause_exit_button"),
+            ) {
+                Icon(Icons.Default.ExitToApp, contentDescription = null, tint = StatusCritical, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(6.dp))
+                Text("Закрыть приложение", color = StatusCritical)
+            }
         }
     }
 }
@@ -208,6 +220,25 @@ fun HelpDialog(plant: PlantId, onClose: () -> Unit) {
                     HelpBullet("Фильтр Ф-101", "Когда загрязнение превышает 75%, открывайте промывку ПРОМ, пока фильтр не очистится.")
                     HelpBullet("Качество воды", "Удерживайте остаточный хлор ХЛ-1 строго в пределах 0.35–1.25 мг/л.")
                 }
+                else -> {
+                    val spec = EXTENDED_PLANT_SPECS[plant]
+                    if (spec != null) {
+                        HelpBullet(
+                            "Технологический регламент",
+                            "Держите ${spec.tempTag} в диапазоне ${spec.tempNormMin.toInt()}–${spec.tempNormMax.toInt()} ${spec.tempUnit}, " +
+                                "${spec.pressTag} в ${String.format("%.1f", spec.pressNormMin)}–${String.format("%.1f", spec.pressNormMax)} ${spec.pressUnit} " +
+                                "и ${spec.levelTag} в 22–90%.",
+                        )
+                        HelpBullet(
+                            "ПИД-регулирование (АВТО)",
+                            "Включите «АВТО ПИД» на карточках ПИД-Т и ПИД-P, чтобы контроллер сам удерживал клапаны ${spec.actTempTag} и ${spec.actPressTag} на уставке SP.",
+                        )
+                        HelpBullet(
+                            "Отказы и аварии",
+                            "При заклинивании ${spec.actCoolTag} нажмите «РАСКЛИНИТЬ» 3 раза. При отказе ${spec.pumpTag} нажмите «СБРОСИТЬ». При скачке давления приоткройте ${spec.reliefTag}.",
+                        )
+                    }
+                }
             }
             HelpBullet("Звук тревоги", "Нажмите «КВИТ» на красном баннере, чтобы подтвердить сбой и отключить сирену.")
             Spacer(modifier = Modifier.height(6.dp))
@@ -216,6 +247,58 @@ fun HelpDialog(plant: PlantId, onClose: () -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = ScadaCyan, contentColor = ScadaBgDeep),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("help_close_button"),
             ) { Text("Понятно") }
+        }
+    }
+}
+
+@Composable
+fun FaqDialog(onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose) {
+        val shape = RoundedCornerShape(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(ScadaSurface)
+                .border(1.dp, ScadaCyan.copy(alpha = 0.7f), shape)
+                .padding(18.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.HelpOutline, contentDescription = null, tint = ScadaCyan, modifier = Modifier.size(26.dp))
+                Text("FAQ — Как играть", style = MaterialTheme.typography.titleLarge, color = ScadaCyan)
+            }
+            HelpBullet(
+                "1. Цель смены",
+                "Выберите одну из 15 технологических мнемосхем и уровень сложности. За отведённое время выполните план выработки, сохранив целостность линии выше 0%.",
+            )
+            HelpBullet(
+                "2. Управление схемой",
+                "Нажимайте прямо на клапаны, насосы и аппараты на схеме (или на плитки снизу). Регулируйте открытие задвижек ползунком или кнопками 0%–100%.",
+            )
+            HelpBullet(
+                "3. ПИД-регуляторы (10 линий)",
+                "На линиях с тегом «ПИД» доступны два дискретных ПИД-контура (ПИД-Т и ПИД-P). Нажмите «АВТО ПИД» для автоудержания уставки SP, двигайте SP кнопками − / + и выбирайте отклик: МЯГКО, НОРМА или АГРЕСС.",
+            )
+            HelpBullet(
+                "4. Аварии и звук (КВИТ)",
+                "При сбоях звучит сирена и мигает красный баннер. Нажмите «КВИТ», чтобы подтвердить тревогу и выключить звук, затем устраните причину (расклинить 3 раза, сбросить защиту, сбросить давление).",
+            )
+            HelpBullet(
+                "5. Статусы и тренды",
+                "НОРМА / ГОСТ — максимальная выработка и очки. ОТКЛ. / БРАК — падение качества. АВАРИЯ — снижается целостность. Вкладка «Тренды» показывает графики и зелёный коридор нормы (на ПИД-линиях видна пунктирная линия SP).",
+            )
+            HelpBullet(
+                "6. Аварийный останов (ПАЗ)",
+                "Кнопка «АО СТОП (ПАЗ)» экстренно закрывает подачу, включает охлаждение и открывает сброс давления — используйте при угрозе аварии.",
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+                onClick = onClose,
+                colors = ButtonDefaults.buttonColors(containerColor = ScadaCyan, contentColor = ScadaBgDeep),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("faq_close_button"),
+            ) { Text("Закрыть справку") }
         }
     }
 }
