@@ -304,7 +304,7 @@ private fun EquipmentFaceplate(
         EquipmentId.V103, EquipmentId.H102 -> "Охлажд.: ${String.format("%.1f", state.flowCoolant)} м³/ч"
         EquipmentId.V104 -> "Выход: ${String.format("%.1f", state.flowProduct)} м³/ч"
         EquipmentId.V105 -> "Сброс: ${String.format("%.1f", state.flowRelief)} м³/ч"
-        EquipmentId.HEATER -> "T-201: ${state.tempR201.toInt()}°C (цель 75–95°C)"
+        EquipmentId.HEATER -> "T-201: ${state.tempR201.toInt()}°C (цель 72–98°C)"
     }
 
     val accent = when {

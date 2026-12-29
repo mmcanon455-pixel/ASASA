@@ -67,7 +67,7 @@ fun TrendsScreen(
         TrendChartCard(
             title = "Температура реактора T-201",
             valueText = "${state.tempR201.toInt()} °C",
-            rangeText = "НОРМА: 75–95 °C",
+            rangeText = "НОРМА: 72–98 °C",
             lineColor = FluidHot,
             points = state.history,
             minVal = 20f,
@@ -80,7 +80,7 @@ fun TrendsScreen(
         TrendChartCard(
             title = "Давление в аппарате P-201",
             valueText = "${String.format("%.2f", state.pressureP201)} бар",
-            rangeText = "НОРМА: 3.0–5.2 бар",
+            rangeText = "НОРМА: 2.8–5.5 бар",
             lineColor = ScadaCyan,
             points = state.history,
             minVal = 0f,

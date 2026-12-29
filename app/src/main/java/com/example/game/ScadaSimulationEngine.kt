@@ -65,13 +65,13 @@ object ScadaSimulationEngine {
         val feedTemp = if (hasColdSlug) 8f else 22f
 
         // Flows (m³/h)
-        val flowSupply = (v101 / 100f) * 14.5f * supplyPressureMult
-        val pumpHeadFactor = if (hasPressureDrop) 0.56f else 1f
+        val flowSupply = (v101 / 100f) * 16.5f * supplyPressureMult
+        val pumpHeadFactor = if (hasPressureDrop) 0.58f else 1f
         val effectiveH101 = if (current.pumpH101On && !current.pumpH101Tripped && current.levelT101 > 2.5f) {
             (h101Speed / 100f)
         } else 0f
 
-        val flowFeed = effectiveH101 * (current.valveV102 / 100f) * pumpHeadFactor * 19.5f
+        val flowFeed = effectiveH101 * (current.valveV102 / 100f) * pumpHeadFactor * 21.5f
         val pressureP101 = (
             effectiveH101 * 5.3f * pumpHeadFactor +
                 (if (hasFeedSurge) 0.8f else 0f) -
@@ -133,12 +133,17 @@ object ScadaSimulationEngine {
         var score = current.score
         var dispatchedBatch = false
 
-        val prodDeltaM3 = flowProduct * 0.044f * dt
+        val prodDeltaM3 = flowProduct * 0.072f * dt
+        val isCriticalState = tempR201 >= PROCESS_TARGETS.tempCritHigh || pressureP201 >= PROCESS_TARGETS.pressureCritHigh
         if (prodDeltaM3 > 0f) {
             totalDischargedM3 += prodDeltaM3
-            val specCredit = if (isInSpec) prodDeltaM3 else prodDeltaM3 * 0.18f
+            val specCredit = when {
+                isInSpec -> prodDeltaM3
+                isCriticalState -> prodDeltaM3 * 0.25f
+                else -> prodDeltaM3 * 0.55f
+            }
             deliveredM3 += specCredit
-            levelT301 += prodDeltaM3 * 5.2f
+            levelT301 += prodDeltaM3 * 4.2f
             if (isInSpec) {
                 score += (prodDeltaM3 * 12f).toInt().coerceAtLeast(0)
             }
