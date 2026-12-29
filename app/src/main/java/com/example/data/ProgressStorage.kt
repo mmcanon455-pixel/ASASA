@@ -1,22 +1,32 @@
 package com.example.data
 
 import android.content.Context
+import com.example.game.DifficultyTier
+import com.example.game.PlantId
 
 class ProgressStorage(context: Context) {
     private val prefs = context.getSharedPreferences("asutp_scada_prefs", Context.MODE_PRIVATE)
 
-    fun getBestScore(shiftId: Int): Int = prefs.getInt("best_score_$shiftId", 0)
+    fun getBestScore(plant: PlantId, tier: DifficultyTier): Int =
+        prefs.getInt("best_score_${plant.name}_${tier.id}", 0)
 
-    fun saveBestScore(shiftId: Int, score: Int) {
-        if (score > getBestScore(shiftId)) {
-            prefs.edit().putInt("best_score_$shiftId", score).apply()
+    fun getPlantBestScore(plant: PlantId): Int =
+        DifficultyTier.entries.maxOfOrNull { getBestScore(plant, it) } ?: 0
+
+    fun saveBestScore(plant: PlantId, tier: DifficultyTier, score: Int) {
+        if (score > getBestScore(plant, tier)) {
+            prefs.edit().putInt("best_score_${plant.name}_${tier.id}", score).apply()
         }
     }
 
-    fun isShiftCompleted(shiftId: Int): Boolean = prefs.getBoolean("shift_done_$shiftId", false)
+    fun isCompleted(plant: PlantId, tier: DifficultyTier): Boolean =
+        prefs.getBoolean("done_${plant.name}_${tier.id}", false)
 
-    fun markShiftCompleted(shiftId: Int) {
-        prefs.edit().putBoolean("shift_done_$shiftId", true).apply()
+    fun isPlantCompleted(plant: PlantId): Boolean =
+        DifficultyTier.entries.any { isCompleted(plant, it) }
+
+    fun markCompleted(plant: PlantId, tier: DifficultyTier) {
+        prefs.edit().putBoolean("done_${plant.name}_${tier.id}", true).apply()
     }
 
     fun isMuted(): Boolean = prefs.getBoolean("audio_muted", false)

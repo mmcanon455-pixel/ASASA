@@ -46,9 +46,14 @@ import com.example.game.ActiveFault
 import com.example.game.EquipmentId
 import com.example.game.GamePhase
 import com.example.game.GameTab
+import com.example.game.GenericFault
+import com.example.game.PlantId
 import com.example.game.UiState
 import com.example.ui.components.AlarmBanner
 import com.example.ui.components.EquipmentControlDeck
+import com.example.ui.components.GenericAlarmBanner
+import com.example.ui.components.MultiPlantControlDeck
+import com.example.ui.components.MultiPlantSchematicCanvas
 import com.example.ui.components.ScadaSchematicCanvas
 import com.example.ui.components.TopHudBar
 import com.example.ui.theme.ScadaBgDeep
@@ -69,6 +74,7 @@ fun GameScreen(
     onPause: () -> Unit,
     onRestart: () -> Unit,
     onMenu: () -> Unit,
+    // TEPLO-01 callbacks
     onSelectEquipment: (EquipmentId) -> Unit,
     onValveChange: (EquipmentId, Float) -> Unit,
     onHeaterChange: (Float) -> Unit,
@@ -77,11 +83,21 @@ fun GameScreen(
     onToggleAuto: (EquipmentId) -> Unit,
     onResetPumpTrip: () -> Unit,
     onUnjamV103: () -> Unit,
-    onEmergencyShutdown: () -> Unit,
     onAcknowledgeFault: (Long) -> Unit,
     onQuickActionFault: (ActiveFault) -> Unit,
+    // Multi-plant callbacks
+    onSelectMultiControl: (String) -> Unit,
+    onMultiValueChange: (String, Float) -> Unit,
+    onToggleMultiControl: (String) -> Unit,
+    onFixMultiFaultByControl: (String) -> Unit,
+    onAcknowledgeMultiFault: (Long) -> Unit,
+    onQuickActionMultiFault: (GenericFault) -> Unit,
+    // Shared
+    onEmergencyShutdown: () -> Unit,
     onAcknowledgeAll: () -> Unit,
 ) {
+    val isTeplo = uiState.selectedPlant == PlantId.TEPLO_01
+
     BackHandler {
         when {
             uiState.showHelp -> onCloseHelp()
@@ -91,76 +107,123 @@ fun GameScreen(
         }
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ScadaBgDeep),
-    ) {
+    val hudContent: @Composable () -> Unit = {
+        if (isTeplo) {
+            TopHudBar(
+                code = uiState.selectedScenario.code,
+                title = uiState.selectedPlant.title,
+                statusLabel = if (uiState.scada.isInSpec) "НОРМА" else "ВНЕ РЕЖИМА",
+                isInSpec = uiState.scada.isInSpec,
+                delivered = uiState.scada.deliveredM3,
+                quota = uiState.selectedScenario.quotaM3,
+                unitLabel = uiState.selectedPlant.unitLabel,
+                remainingSec = uiState.scada.remainingSec,
+                integrity = uiState.scada.integrity,
+                score = uiState.scada.score,
+                isMuted = uiState.isMuted,
+                onToggleMute = onToggleMute,
+                onOpenHelp = onOpenHelp,
+                onPause = onPause,
+            )
+            AlarmBanner(
+                activeFaults = uiState.scada.activeFaults,
+                onAcknowledge = onAcknowledgeFault,
+                onQuickAction = onQuickActionFault,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        } else {
+            TopHudBar(
+                code = uiState.selectedScenario.code,
+                title = uiState.selectedPlant.title,
+                statusLabel = uiState.multi.statusBadgeText,
+                isInSpec = uiState.multi.isInSpec,
+                delivered = uiState.multi.delivered,
+                quota = uiState.multi.quota,
+                unitLabel = uiState.selectedPlant.unitLabel,
+                remainingSec = uiState.multi.remainingSec,
+                integrity = uiState.multi.integrity,
+                score = uiState.multi.score,
+                isMuted = uiState.isMuted,
+                onToggleMute = onToggleMute,
+                onOpenHelp = onOpenHelp,
+                onPause = onPause,
+            )
+            GenericAlarmBanner(
+                activeFaults = uiState.multi.activeFaults,
+                onAcknowledge = onAcknowledgeMultiFault,
+                onQuickAction = onQuickActionMultiFault,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+
+    val schematicView: @Composable (Modifier) -> Unit = { mod ->
+        if (isTeplo) {
+            ScadaSchematicCanvas(
+                state = uiState.scada,
+                onEquipmentTap = onSelectEquipment,
+                modifier = mod,
+            )
+        } else {
+            MultiPlantSchematicCanvas(
+                plant = uiState.selectedPlant,
+                state = uiState.multi,
+                onControlTap = onSelectMultiControl,
+                modifier = mod,
+            )
+        }
+    }
+
+    val controlsView: @Composable (Modifier) -> Unit = { mod ->
+        if (isTeplo) {
+            EquipmentControlDeck(
+                state = uiState.scada,
+                onSelectEquipment = onSelectEquipment,
+                onValveChange = onValveChange,
+                onHeaterChange = onHeaterChange,
+                onPumpSpeedChange = onPumpSpeedChange,
+                onTogglePump = onTogglePump,
+                onToggleAuto = onToggleAuto,
+                onResetPumpTrip = onResetPumpTrip,
+                onUnjamV103 = onUnjamV103,
+                onEmergencyShutdown = onEmergencyShutdown,
+                modifier = mod,
+            )
+        } else {
+            MultiPlantControlDeck(
+                plant = uiState.selectedPlant,
+                state = uiState.multi,
+                onSelect = onSelectMultiControl,
+                onValueChange = onMultiValueChange,
+                onToggle = onToggleMultiControl,
+                onFixFault = onFixMultiFaultByControl,
+                onEmergencyShutdown = onEmergencyShutdown,
+                modifier = mod,
+            )
+        }
+    }
+
+    val activeAlarmLog = if (isTeplo) uiState.scada.alarmLog else uiState.multi.alarmLog
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ScadaBgDeep)) {
         val isWide = maxWidth >= 720.dp
 
         if (isWide) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
-            ) {
-                ScadaNavigationRail(
-                    activeTab = uiState.activeTab,
-                    unackedCount = uiState.unackedAlarmCount,
-                    onSelectTab = onSelectTab,
-                )
+            Row(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                ScadaNavigationRail(uiState.activeTab, uiState.unackedAlarmCount, onSelectTab)
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    TopHudBar(
-                        scenario = uiState.selectedScenario,
-                        state = uiState.scada,
-                        isMuted = uiState.isMuted,
-                        onToggleMute = onToggleMute,
-                        onOpenHelp = onOpenHelp,
-                        onPause = onPause,
-                    )
-                    AlarmBanner(
-                        activeFaults = uiState.scada.activeFaults,
-                        onAcknowledge = onAcknowledgeFault,
-                        onQuickAction = onQuickActionFault,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                    hudContent()
                     Box(modifier = Modifier.weight(1f)) {
                         when (uiState.activeTab) {
                             GameTab.SCADA -> Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                ScadaSchematicCanvas(
-                                    state = uiState.scada,
-                                    onEquipmentTap = onSelectEquipment,
-                                    modifier = Modifier
-                                        .weight(1.35f)
-                                        .fillMaxHeight(),
-                                )
-                                EquipmentControlDeck(
-                                    state = uiState.scada,
-                                    onSelectEquipment = onSelectEquipment,
-                                    onValveChange = onValveChange,
-                                    onHeaterChange = onHeaterChange,
-                                    onPumpSpeedChange = onPumpSpeedChange,
-                                    onTogglePump = onTogglePump,
-                                    onToggleAuto = onToggleAuto,
-                                    onResetPumpTrip = onResetPumpTrip,
-                                    onUnjamV103 = onUnjamV103,
-                                    onEmergencyShutdown = onEmergencyShutdown,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .verticalScroll(rememberScrollState()),
-                                )
+                                schematicView(Modifier.weight(1.35f).fillMaxHeight())
+                                controlsView(Modifier.weight(1f).verticalScroll(rememberScrollState()))
                             }
-                            GameTab.TRENDS -> TrendsScreen(state = uiState.scada)
-                            GameTab.ALARMS -> AlarmJournalScreen(
-                                entries = uiState.scada.alarmLog,
-                                unackedCount = uiState.unackedAlarmCount,
-                                onAcknowledgeAll = onAcknowledgeAll,
-                            )
+                            GameTab.TRENDS -> TrendsScreen(uiState.selectedPlant, uiState.scada, uiState.multi)
+                            GameTab.ALARMS -> AlarmJournalScreen(activeAlarmLog, uiState.unackedAlarmCount, onAcknowledgeAll)
                         }
                     }
                 }
@@ -169,33 +232,10 @@ fun GameScreen(
             Scaffold(
                 containerColor = ScadaBgDeep,
                 contentWindowInsets = WindowInsets.safeDrawing,
-                bottomBar = {
-                    ScadaBottomNavBar(
-                        activeTab = uiState.activeTab,
-                        unackedCount = uiState.unackedAlarmCount,
-                        onSelectTab = onSelectTab,
-                    )
-                },
+                bottomBar = { ScadaBottomNavBar(uiState.activeTab, uiState.unackedAlarmCount, onSelectTab) },
             ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    TopHudBar(
-                        scenario = uiState.selectedScenario,
-                        state = uiState.scada,
-                        isMuted = uiState.isMuted,
-                        onToggleMute = onToggleMute,
-                        onOpenHelp = onOpenHelp,
-                        onPause = onPause,
-                    )
-                    AlarmBanner(
-                        activeFaults = uiState.scada.activeFaults,
-                        onAcknowledge = onAcknowledgeFault,
-                        onQuickAction = onQuickActionFault,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    hudContent()
                     Box(modifier = Modifier.weight(1f)) {
                         when (uiState.activeTab) {
                             GameTab.SCADA -> Column(
@@ -205,33 +245,12 @@ fun GameScreen(
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                ScadaSchematicCanvas(
-                                    state = uiState.scada,
-                                    onEquipmentTap = onSelectEquipment,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1.42f),
-                                )
-                                EquipmentControlDeck(
-                                    state = uiState.scada,
-                                    onSelectEquipment = onSelectEquipment,
-                                    onValveChange = onValveChange,
-                                    onHeaterChange = onHeaterChange,
-                                    onPumpSpeedChange = onPumpSpeedChange,
-                                    onTogglePump = onTogglePump,
-                                    onToggleAuto = onToggleAuto,
-                                    onResetPumpTrip = onResetPumpTrip,
-                                    onUnjamV103 = onUnjamV103,
-                                    onEmergencyShutdown = onEmergencyShutdown,
-                                )
+                                schematicView(Modifier.fillMaxWidth().aspectRatio(1.42f))
+                                controlsView(Modifier.fillMaxWidth())
                                 Spacer(modifier = Modifier.height(6.dp))
                             }
-                            GameTab.TRENDS -> TrendsScreen(state = uiState.scada)
-                            GameTab.ALARMS -> AlarmJournalScreen(
-                                entries = uiState.scada.alarmLog,
-                                unackedCount = uiState.unackedAlarmCount,
-                                onAcknowledgeAll = onAcknowledgeAll,
-                            )
+                            GameTab.TRENDS -> TrendsScreen(uiState.selectedPlant, uiState.scada, uiState.multi)
+                            GameTab.ALARMS -> AlarmJournalScreen(activeAlarmLog, uiState.unackedAlarmCount, onAcknowledgeAll)
                         }
                     }
                 }
@@ -240,19 +259,22 @@ fun GameScreen(
     }
 
     if (uiState.showHelp) {
-        HelpDialog(onClose = onCloseHelp)
+        HelpDialog(plant = uiState.selectedPlant, onClose = onCloseHelp)
     }
 
     when (uiState.gamePhase) {
-        GamePhase.PAUSED -> PauseDialog(
-            onResume = onPause,
-            onRestart = onRestart,
-            onMenu = onMenu,
-        )
+        GamePhase.PAUSED -> PauseDialog(onResume = onPause, onRestart = onRestart, onMenu = onMenu)
         GamePhase.WON, GamePhase.FAILED -> ShiftResultDialog(
             phase = uiState.gamePhase,
-            scenario = uiState.selectedScenario,
-            state = uiState.scada,
+            plant = uiState.selectedPlant,
+            code = uiState.selectedScenario.code,
+            delivered = if (isTeplo) uiState.scada.deliveredM3 else uiState.multi.delivered,
+            quota = if (isTeplo) uiState.selectedScenario.quotaM3 else uiState.multi.quota,
+            integrity = if (isTeplo) uiState.scada.integrity else uiState.multi.integrity,
+            faultsResolved = if (isTeplo) uiState.scada.faultsResolved else uiState.multi.faultsResolved,
+            alarmsTriggered = if (isTeplo) uiState.scada.alarmsTriggered else uiState.multi.alarmsTriggered,
+            score = if (isTeplo) uiState.scada.score else uiState.multi.score,
+            failureReason = if (isTeplo) uiState.scada.failureReason else uiState.multi.failureReason,
             onRestart = onRestart,
             onMenu = onMenu,
         )
@@ -274,15 +296,8 @@ private val NAV_ITEMS = listOf(
 )
 
 @Composable
-private fun ScadaBottomNavBar(
-    activeTab: GameTab,
-    unackedCount: Int,
-    onSelectTab: (GameTab) -> Unit,
-) {
-    NavigationBar(
-        containerColor = ScadaSurface,
-        contentColor = TextPrimary,
-    ) {
+private fun ScadaBottomNavBar(activeTab: GameTab, unackedCount: Int, onSelectTab: (GameTab) -> Unit) {
+    NavigationBar(containerColor = ScadaSurface, contentColor = TextPrimary) {
         NAV_ITEMS.forEach { item ->
             val selected = item.tab == activeTab
             NavigationBarItem(
@@ -290,33 +305,15 @@ private fun ScadaBottomNavBar(
                 onClick = { onSelectTab(item.tab) },
                 icon = {
                     if (item.tab == GameTab.ALARMS && unackedCount > 0) {
-                        BadgedBox(
-                            badge = {
-                                Badge(containerColor = StatusCritical, contentColor = TextPrimary) {
-                                    Text("$unackedCount")
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label,
-                            )
+                        BadgedBox(badge = { Badge(containerColor = StatusCritical, contentColor = TextPrimary) { Text("$unackedCount") } }) {
+                            Icon(if (selected) item.selectedIcon else item.unselectedIcon, contentDescription = item.label)
                         }
                     } else {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                        )
+                        Icon(if (selected) item.selectedIcon else item.unselectedIcon, contentDescription = item.label)
                     }
                 },
                 label = { Text(item.label, maxLines = 1) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = ScadaCyan,
-                    selectedTextColor = ScadaCyan,
-                    indicatorColor = ScadaCyanDim,
-                    unselectedIconColor = TextSecondary,
-                    unselectedTextColor = TextSecondary,
-                ),
+                colors = NavigationBarItemDefaults.colors(selectedIconColor = ScadaCyan, selectedTextColor = ScadaCyan, indicatorColor = ScadaCyanDim, unselectedIconColor = TextSecondary, unselectedTextColor = TextSecondary),
                 modifier = Modifier.testTag("nav_tab_${item.tab.name.lowercase()}"),
             )
         }
@@ -324,15 +321,8 @@ private fun ScadaBottomNavBar(
 }
 
 @Composable
-private fun ScadaNavigationRail(
-    activeTab: GameTab,
-    unackedCount: Int,
-    onSelectTab: (GameTab) -> Unit,
-) {
-    NavigationRail(
-        containerColor = ScadaSurface,
-        contentColor = TextPrimary,
-    ) {
+private fun ScadaNavigationRail(activeTab: GameTab, unackedCount: Int, onSelectTab: (GameTab) -> Unit) {
+    NavigationRail(containerColor = ScadaSurface, contentColor = TextPrimary) {
         NAV_ITEMS.forEach { item ->
             val selected = item.tab == activeTab
             NavigationRailItem(
@@ -340,33 +330,15 @@ private fun ScadaNavigationRail(
                 onClick = { onSelectTab(item.tab) },
                 icon = {
                     if (item.tab == GameTab.ALARMS && unackedCount > 0) {
-                        BadgedBox(
-                            badge = {
-                                Badge(containerColor = StatusCritical, contentColor = TextPrimary) {
-                                    Text("$unackedCount")
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label,
-                            )
+                        BadgedBox(badge = { Badge(containerColor = StatusCritical, contentColor = TextPrimary) { Text("$unackedCount") } }) {
+                            Icon(if (selected) item.selectedIcon else item.unselectedIcon, contentDescription = item.label)
                         }
                     } else {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                        )
+                        Icon(if (selected) item.selectedIcon else item.unselectedIcon, contentDescription = item.label)
                     }
                 },
                 label = { Text(item.label, maxLines = 1) },
-                colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = ScadaCyan,
-                    selectedTextColor = ScadaCyan,
-                    indicatorColor = ScadaCyanDim,
-                    unselectedIconColor = TextSecondary,
-                    unselectedTextColor = TextSecondary,
-                ),
+                colors = NavigationRailItemDefaults.colors(selectedIconColor = ScadaCyan, selectedTextColor = ScadaCyan, indicatorColor = ScadaCyanDim, unselectedIconColor = TextSecondary, unselectedTextColor = TextSecondary),
                 modifier = Modifier.testTag("rail_tab_${item.tab.name.lowercase()}"),
             )
         }

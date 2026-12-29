@@ -35,8 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.game.GamePhase
-import com.example.game.ScadaState
-import com.example.game.ShiftScenario
+import com.example.game.PlantId
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.ScadaAmber
 import com.example.ui.theme.ScadaBgDeep
@@ -73,25 +72,16 @@ fun PauseDialog(
             Button(
                 onClick = onResume,
                 colors = ButtonDefaults.buttonColors(containerColor = ScadaCyan, contentColor = ScadaBgDeep),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("pause_resume_button"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pause_resume_button"),
             ) { Text("Продолжить") }
             OutlinedButton(
                 onClick = onRestart,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("pause_restart_button"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pause_restart_button"),
             ) { Text("Перезапустить смену", color = TextPrimary) }
             OutlinedButton(
                 onClick = onMenu,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("pause_menu_button"),
-            ) { Text("К выбору смен", color = TextSecondary) }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pause_menu_button"),
+            ) { Text("К выбору мнемосхемы", color = TextSecondary) }
         }
     }
 }
@@ -99,8 +89,15 @@ fun PauseDialog(
 @Composable
 fun ShiftResultDialog(
     phase: GamePhase,
-    scenario: ShiftScenario,
-    state: ScadaState,
+    plant: PlantId,
+    code: String,
+    delivered: Float,
+    quota: Float,
+    integrity: Float,
+    faultsResolved: Int,
+    alarmsTriggered: Int,
+    score: Int,
+    failureReason: String?,
     onRestart: () -> Unit,
     onMenu: () -> Unit,
 ) {
@@ -131,15 +128,10 @@ fun ShiftResultDialog(
                 color = accent,
             )
             Text(
-                text = if (isWon) {
-                    "Установка ${scenario.code} отработала стабильно."
-                } else {
-                    state.failureReason ?: "Превышены допустимые технологические пределы."
-                },
+                text = if (isWon) "Линия $code отработала стабильно." else failureReason ?: "Превышены допустимые пределы.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
             )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -148,51 +140,35 @@ fun ShiftResultDialog(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ResultMetricRow("Произведено (в норме)", "${String.format("%.1f", state.deliveredM3)} / ${scenario.quotaM3.toInt()} м³", ScadaCyan)
-                ResultMetricRow("Целостность блока", "${state.integrity.toInt()}%", if (state.integrity > 40f) StatusNormal else StatusCritical)
-                ResultMetricRow("Сбоев устранено", "${state.faultsResolved} / ${state.alarmsTriggered}", ScadaAmber)
-                ResultMetricRow("Итоговые баллы", "${state.score}", TextPrimary)
+                ResultMetricRow("Выработка", "${String.format("%.1f", delivered)} / ${quota.toInt()} ${plant.unitLabel}", ScadaCyan)
+                ResultMetricRow("Целостность линии", "${integrity.toInt()}%", if (integrity > 40f) StatusNormal else StatusCritical)
+                ResultMetricRow("Сбоев устранено", "$faultsResolved / $alarmsTriggered", ScadaAmber)
+                ResultMetricRow("Итоговые баллы", "$score", TextPrimary)
             }
-
             Spacer(modifier = Modifier.height(4.dp))
             Button(
                 onClick = onRestart,
                 colors = ButtonDefaults.buttonColors(containerColor = ScadaCyan, contentColor = ScadaBgDeep),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("result_restart_button"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("result_restart_button"),
             ) { Text("Повторить смену") }
             OutlinedButton(
                 onClick = onMenu,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("result_menu_button"),
-            ) { Text("К выбору смен", color = TextPrimary) }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("result_menu_button"),
+            ) { Text("Выбрать другую линию", color = TextPrimary) }
         }
     }
 }
 
 @Composable
 private fun ResultMetricRow(label: String, value: String, valueColor: Color) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(text = label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        Text(
-            text = value,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = valueColor,
-        )
+        Text(text = value, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = valueColor)
     }
 }
 
 @Composable
-fun HelpDialog(onClose: () -> Unit) {
+fun HelpDialog(plant: PlantId, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
         val shape = RoundedCornerShape(16.dp)
         Column(
@@ -205,21 +181,40 @@ fun HelpDialog(onClose: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Памятка оператора АСУ ТП", style = MaterialTheme.typography.titleLarge, color = ScadaCyan)
-            HelpBullet("Регламент Р-201", "Держите T-201 в окне 72–98°C, P-201 в 2.8–5.5 бар и L-201 в 25–88%. Тогда выход через V-104 идёт в зачёт плана на максимальной скорости!")
-            HelpBullet("Звуковые тревоги", "При аварии звучит сирена. Нажмите «КВИТ» на красном баннере, чтобы подтвердить и отключить звук тревоги.")
-            HelpBullet("Перегрев и скачок давления", "Снижайте ТЭН-1, включайте насос охлаждения Н-102 и открывайте V-103. При критическом давлении приоткройте сброс V-105.")
-            HelpBullet("Падение давления", "Прикройте выход V-104 и сброс V-105, увеличьте обороты питательного насоса Н-101.")
-            HelpBullet("Отказ Н-101 / Клин V-103", "Используйте кнопку «СБРОСИТЬ Н-101» или 3 раза нажмите «РАСКЛИНИТЬ V-103» прямо на баннере или панели управления.")
-            HelpBullet("Режим АВТО (ПИД)", "Кнопка АВТО удерживает параметр в норме, но при серьёзных сбоях требуется ручное вмешательство.")
+            Text("Памятка: ${plant.code}", style = MaterialTheme.typography.titleLarge, color = ScadaCyan)
+            when (plant) {
+                PlantId.TEPLO_01 -> {
+                    HelpBullet("Регламент Р-201", "Держите T-201 в 72–98°C, P-201 в 2.8–5.5 бар и L-201 в 25–88%.")
+                    HelpBullet("Перегрев и давление", "Снижайте ТЭН-1, включайте Н-102 и открывайте V-103. При скачке давления откройте V-105.")
+                    HelpBullet("Отказы", "Сбрасывайте защиту Н-101 или расклинивайте V-103 (3 нажатия).")
+                }
+                PlantId.DOSING_02 -> {
+                    HelpBullet("Пропорция А:Б", "Удерживайте долю реагента А в диапазоне 56–70% с помощью насосов Н-А/Н-Б и клапанов V-А/V-Б.")
+                    HelpBullet("Температура и уровень", "Держите температуру смеси С-201 ниже 64°C и уровень 22–88%. Следите за подпиткой баков ПИТ-А/Б.")
+                    HelpBullet("Неисправности", "Сбрасывайте Н-А при отказе и расклинивайте V-Б вручную (3 нажатия).")
+                }
+                PlantId.CEMENT_03 -> {
+                    HelpBullet("Хим. анализ (ГОСТ)", "Держите состав: Клинкер 77–87%, Гипс 3.8–8.5%, Добавки (шлак) 8.5–15.5%. Перебор любого компонента даёт БРАК!")
+                    HelpBullet("Температура и загрузка ШМ-1", "Следите, чтобы мельница не перегревалась (>104°C) и не перегружалась (>88%). Открывайте аспирацию АСП!")
+                    HelpBullet("Отказы", "Расклинивайте дозатор гипса Д-2 (3 нажатия), сбрасывайте привод ШМ-1 при перегрузке.")
+                }
+                PlantId.BOILER_04 -> {
+                    HelpBullet("Баланс котла КБ-1", "Держите T пара 360–470°C, давление 32–54 бар, уровень барабана 30–82% и обороты турбины ~3000 об/мин.")
+                    HelpBullet("Горение", "Регулируйте воздух В-101 близко к подаче топлива Г-101. При скачке давления открывайте V-СБР.")
+                    HelpBullet("Аварии", "Выполняйте розжиг Г-101 при погасании и сброс питательного насоса НП-1 при отказе.")
+                }
+                PlantId.WATER_05 -> {
+                    HelpBullet("Два насоса и сеть", "Включайте резервный насос Н-2 при отказе Н-1. Держите давление сети 3.0–5.6 бар.")
+                    HelpBullet("Фильтр Ф-101", "Когда загрязнение превышает 75%, открывайте промывку ПРОМ, пока фильтр не очистится.")
+                    HelpBullet("Качество воды", "Удерживайте остаточный хлор ХЛ-1 строго в пределах 0.35–1.25 мг/л.")
+                }
+            }
+            HelpBullet("Звук тревоги", "Нажмите «КВИТ» на красном баннере, чтобы подтвердить сбой и отключить сирену.")
             Spacer(modifier = Modifier.height(6.dp))
             Button(
                 onClick = onClose,
                 colors = ButtonDefaults.buttonColors(containerColor = ScadaCyan, contentColor = ScadaBgDeep),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("help_close_button"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("help_close_button"),
             ) { Text("Понятно") }
         }
     }
@@ -234,13 +229,7 @@ private fun HelpBullet(title: String, body: String) {
             .background(ScadaSurfaceElevated)
             .padding(10.dp),
     ) {
-        Text(
-            text = title,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = ScadaAmber,
-        )
+        Text(text = title, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ScadaAmber)
         Text(text = body, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
     }
 }

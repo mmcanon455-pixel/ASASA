@@ -22,11 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Factory
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -39,16 +41,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.game.SHIFT_SCENARIOS
+import com.example.game.DifficultyTier
+import com.example.game.PlantId
 import com.example.game.ShiftScenario
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.ScadaAmber
@@ -65,11 +70,14 @@ import com.example.ui.theme.TextSecondary
 
 @Composable
 fun MenuScreen(
+    selectedPlant: PlantId,
+    selectedDifficulty: DifficultyTier,
     selectedScenario: ShiftScenario,
-    bestScores: Map<Int, Int>,
-    completedShifts: Set<Int>,
-    onSelectScenario: (ShiftScenario) -> Unit,
-    onStartShift: (ShiftScenario) -> Unit,
+    plantBestScores: Map<PlantId, Int>,
+    plantCompleted: Set<PlantId>,
+    onSelectPlant: (PlantId) -> Unit,
+    onSelectDifficulty: (DifficultyTier) -> Unit,
+    onStartShift: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val previewPainter = if (LocalInspectionMode.current) {
@@ -86,12 +94,12 @@ fun MenuScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 600.dp)
+                .widthIn(max = 620.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Hero Banner with bespoke generated SCADA artwork
+            // Hero Banner
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -110,11 +118,7 @@ fun MenuScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, ScadaBgDeep.copy(alpha = 0.92f)),
-                            ),
-                        ),
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, ScadaBgDeep.copy(alpha = 0.94f)))),
                 )
                 Column(
                     modifier = Modifier
@@ -122,57 +126,78 @@ fun MenuScreen(
                         .padding(14.dp),
                 ) {
                     Text(
-                        text = "SCADA • БЛОК ТЕПЛО-01",
+                        text = "SCADA • 5 ПРОИЗВОДСТВЕННЫХ ЛИНИЙ",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = ScadaCyan,
                         letterSpacing = 1.sp,
                     )
+                    Text("АСУ ТП: Диспетчер", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
                     Text(
-                        text = "АСУ ТП: Диспетчер",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = TextPrimary,
-                    )
-                    Text(
-                        text = "Управляйте насосами, задвижками и температурой, ликвидируя аварии в реальном времени.",
+                        text = "Выберите технологическую мнемосхему и сложность смены.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                     )
                 }
             }
 
-            // Key Feature Pills
+            // 1. Difficulty Tier Selector
+            Text("Уровень сложности", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FeatureMiniPill(Icons.Default.Speed, "Мнемосхема", ScadaCyan, Modifier.weight(1f))
-                FeatureMiniPill(Icons.Default.Warning, "Аварии + звук", StatusWarning, Modifier.weight(1f))
-                FeatureMiniPill(Icons.Default.Timer, "ПИД + ручной", StatusNormal, Modifier.weight(1f))
+                DifficultyTier.entries.forEach { tier ->
+                    val isSel = tier == selectedDifficulty
+                    val col = when (tier) {
+                        DifficultyTier.EASY -> StatusNormal
+                        DifficultyTier.MEDIUM -> ScadaAmber
+                        DifficultyTier.HARD -> StatusCritical
+                    }
+                    val shape = RoundedCornerShape(10.dp)
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(shape)
+                            .border(if (isSel) 2.dp else 1.dp, if (isSel) col else ScadaBorder, shape)
+                            .clickable { onSelectDifficulty(tier) }
+                            .testTag("diff_tier_${tier.name.lowercase()}"),
+                        color = if (isSel) col.copy(alpha = 0.16f) else ScadaSurface,
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                text = tier.label,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSel) col else TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
 
-            // Shift Selector Section
-            Text(
-                text = "Выберите производственную смену",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-            )
+            // 2. Plant / Mimic Schematic Selector
+            Text("Технологическая линия (мнемосхема)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
 
-            SHIFT_SCENARIOS.forEach { scenario ->
-                ShiftScenarioCard(
-                    scenario = scenario,
-                    selected = scenario.id == selectedScenario.id,
-                    bestScore = bestScores[scenario.id] ?: 0,
-                    completed = scenario.id in completedShifts,
-                    onClick = { onSelectScenario(scenario) },
+            PlantId.entries.forEach { plant ->
+                PlantSelectionCard(
+                    plant = plant,
+                    selected = plant == selectedPlant,
+                    bestScore = plantBestScores[plant] ?: 0,
+                    completed = plant in plantCompleted,
+                    onClick = { onSelectPlant(plant) },
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
+            // Start button with computed quota/time preview
             Button(
-                onClick = { onStartShift(selectedScenario) },
+                onClick = onStartShift,
                 colors = ButtonDefaults.buttonColors(containerColor = ScadaCyan, contentColor = ScadaBgDeep),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -182,60 +207,47 @@ fun MenuScreen(
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "ЗАПУСТИТЬ: ${selectedScenario.code}",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        text = "ЗАПУСТИТЬ: ${selectedPlant.code}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "План ${selectedScenario.quotaM3.toInt()} ${selectedPlant.unitLabel} • ${(selectedScenario.durationSec / 60).toInt()}м ${(selectedScenario.durationSec % 60).toInt()}с • ${selectedDifficulty.label}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        color = ScadaBgDeep.copy(alpha = 0.85f),
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }
 
 @Composable
-private fun FeatureMiniPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(ScadaSurface)
-            .border(1.dp, ScadaBorder, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = label,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = TextPrimary,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun ShiftScenarioCard(
-    scenario: ShiftScenario,
+private fun PlantSelectionCard(
+    plant: PlantId,
     selected: Boolean,
     bestScore: Int,
     completed: Boolean,
     onClick: () -> Unit,
 ) {
-    val diffColor = when (scenario.id) {
-        1 -> StatusNormal
-        2 -> ScadaAmber
-        else -> StatusCritical
+    val icon: ImageVector = when (plant) {
+        PlantId.TEPLO_01 -> Icons.Default.LocalFireDepartment
+        PlantId.DOSING_02 -> Icons.Default.Science
+        PlantId.CEMENT_03 -> Icons.Default.Factory
+        PlantId.BOILER_04 -> Icons.Default.Bolt
+        PlantId.WATER_05 -> Icons.Default.WaterDrop
+    }
+    val tierCol = when (plant.complexityTag) {
+        "БАЗОВАЯ" -> StatusNormal
+        "СРЕДНЯЯ" -> ScadaCyan
+        "СЛОЖНАЯ" -> ScadaAmber
+        else -> StatusWarning
     }
     val shape = RoundedCornerShape(12.dp)
 
@@ -243,90 +255,75 @@ private fun ShiftScenarioCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) ScadaCyan else ScadaBorder,
-                shape = shape,
-            )
+            .border(if (selected) 2.dp else 1.dp, if (selected) ScadaCyan else ScadaBorder, shape)
             .clickable(onClick = onClick)
-            .testTag("shift_card_${scenario.id}"),
+            .testTag("plant_card_${plant.name.lowercase()}"),
         color = if (selected) ScadaSurfaceElevated else ScadaSurface,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tierCol.copy(alpha = 0.14f))
+                    .border(1.dp, tierCol.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
             ) {
+                Icon(icon, contentDescription = null, tint = tierCol, modifier = Modifier.size(26.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = scenario.code,
+                        text = plant.code,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = ScadaCyan,
                     )
                     Text(
-                        text = scenario.difficultyTag,
+                        text = plant.complexityTag,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 9.5.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = diffColor,
+                        color = tierCol,
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(diffColor.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .background(tierCol.copy(alpha = 0.16f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
                     )
+                    if (bestScore > 0) {
+                        Text(
+                            text = "★ $bestScore",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.sp,
+                            color = ScadaAmber,
+                        )
+                    }
                 }
-                if (completed) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Смена пройдена",
-                        tint = StatusNormal,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = scenario.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-            )
-            Text(
-                text = scenario.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
                 Text(
-                    text = "План: ${scenario.quotaM3.toInt()} м³",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
+                    text = plant.title,
+                    style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "Время: ${(scenario.durationSec / 60).toInt()}м ${(scenario.durationSec % 60).toInt()}с",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
+                    text = plant.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (bestScore > 0) {
-                    Text(
-                        text = "Рекорд: $bestScore",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = ScadaAmber,
-                    )
-                }
+            }
+            if (completed) {
+                Icon(Icons.Default.CheckCircle, contentDescription = "Пройдено", tint = StatusNormal, modifier = Modifier.size(20.dp))
             }
         }
     }

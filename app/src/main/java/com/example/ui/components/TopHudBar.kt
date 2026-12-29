@@ -32,8 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.game.ScadaState
-import com.example.game.ShiftScenario
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.ScadaBorder
 import com.example.ui.theme.ScadaCyan
@@ -47,23 +45,36 @@ import com.example.ui.theme.TextSecondary
 
 @Composable
 fun TopHudBar(
-    scenario: ShiftScenario,
-    state: ScadaState,
+    code: String,
+    title: String,
+    statusLabel: String,
+    isInSpec: Boolean,
+    delivered: Float,
+    quota: Float,
+    unitLabel: String,
+    remainingSec: Float,
+    integrity: Float,
+    score: Int,
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     onOpenHelp: () -> Unit,
     onPause: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val quotaProgress = (state.deliveredM3 / scenario.quotaM3).coerceIn(0f, 1f)
-    val mins = (state.remainingSec / 60f).toInt()
-    val secs = (state.remainingSec % 60f).toInt()
+    val quotaProgress = (delivered / quota.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val mins = (remainingSec / 60f).toInt()
+    val secs = (remainingSec % 60f).toInt()
     val timeText = String.format("%02d:%02d", mins, secs)
 
     val integrityColor = when {
-        state.integrity >= 65f -> StatusNormal
-        state.integrity >= 35f -> StatusWarning
+        integrity >= 65f -> StatusNormal
+        integrity >= 35f -> StatusWarning
         else -> StatusCritical
+    }
+    val specColor = when {
+        statusLabel == "БРАК" || statusLabel == "АВАРИЯ" || statusLabel == "ПЕРЕГРЕВ" -> StatusCritical
+        isInSpec -> StatusNormal
+        else -> StatusWarning
     }
 
     Column(
@@ -83,14 +94,14 @@ fun TopHudBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = scenario.code,
+                        text = code,
                         style = MaterialTheme.typography.labelMedium,
                         color = ScadaCyan,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    val specColor = if (state.isInSpec) StatusNormal else StatusWarning
                     Text(
-                        text = if (state.isInSpec) "НОРМА" else "ВНЕ РЕЖИМА",
+                        text = statusLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = specColor,
                         modifier = Modifier
@@ -98,11 +109,10 @@ fun TopHudBar(
                             .background(specColor.copy(alpha = 0.16f))
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
-                    text = scenario.name,
+                    text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary,
                     maxLines = 1,
@@ -110,10 +120,7 @@ fun TopHudBar(
                 )
             }
 
-            IconButton(
-                onClick = onToggleMute,
-                modifier = Modifier.testTag("hud_mute_button"),
-            ) {
+            IconButton(onClick = onToggleMute, modifier = Modifier.testTag("hud_mute_button")) {
                 Icon(
                     imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                     contentDescription = if (isMuted) "Включить звук" else "Выключить звук",
@@ -121,10 +128,7 @@ fun TopHudBar(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            IconButton(
-                onClick = onOpenHelp,
-                modifier = Modifier.testTag("hud_help_button"),
-            ) {
+            IconButton(onClick = onOpenHelp, modifier = Modifier.testTag("hud_help_button")) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                     contentDescription = "Памятка оператора",
@@ -132,10 +136,7 @@ fun TopHudBar(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            IconButton(
-                onClick = onPause,
-                modifier = Modifier.testTag("hud_pause_button"),
-            ) {
+            IconButton(onClick = onPause, modifier = Modifier.testTag("hud_pause_button")) {
                 Icon(
                     imageVector = Icons.Default.Pause,
                     contentDescription = "Пауза",
@@ -152,30 +153,10 @@ fun TopHudBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HudKpiPill(
-                label = "ПЛАН",
-                value = "${state.deliveredM3.toInt()}/${scenario.quotaM3.toInt()} м³",
-                valueColor = ScadaCyan,
-                modifier = Modifier.weight(1.2f),
-            )
-            HudKpiPill(
-                label = "ВРЕМЯ",
-                value = timeText,
-                valueColor = if (state.remainingSec < 25f) StatusWarning else TextPrimary,
-                modifier = Modifier.weight(0.9f),
-            )
-            HudKpiPill(
-                label = "ЦЕЛОСТН.",
-                value = "${state.integrity.toInt()}%",
-                valueColor = integrityColor,
-                modifier = Modifier.weight(0.95f),
-            )
-            HudKpiPill(
-                label = "БАЛЛЫ",
-                value = "${state.score}",
-                valueColor = TextPrimary,
-                modifier = Modifier.weight(0.85f),
-            )
+            HudKpiPill("ПЛАН", "${delivered.toInt()}/${quota.toInt()} $unitLabel", ScadaCyan, Modifier.weight(1.25f))
+            HudKpiPill("ВРЕМЯ", timeText, if (remainingSec < 25f) StatusWarning else TextPrimary, Modifier.weight(0.85f))
+            HudKpiPill("ЦЕЛОСТН.", "${integrity.toInt()}%", integrityColor, Modifier.weight(0.95f))
+            HudKpiPill("БАЛЛЫ", "$score", TextPrimary, Modifier.weight(0.85f))
         }
 
         Spacer(modifier = Modifier.height(5.dp))
@@ -186,7 +167,7 @@ fun TopHudBar(
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp)),
-            color = if (state.isInSpec) StatusNormal else ScadaCyan,
+            color = if (isInSpec) StatusNormal else ScadaCyan,
             trackColor = ScadaSurfaceElevated,
         )
     }
@@ -206,18 +187,12 @@ private fun HudKpiPill(
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = label,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 8.sp,
-            color = TextSecondary,
-            maxLines = 1,
-        )
+        Text(text = label, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.sp, color = TextSecondary, maxLines = 1)
         Spacer(modifier = Modifier.width(1.dp))
         Text(
             text = value,
             fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.5.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = valueColor,
             maxLines = 1,

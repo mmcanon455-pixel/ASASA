@@ -25,11 +25,14 @@ class MainActivity : ComponentActivity() {
 
                 when (uiState.screen) {
                     AppScreen.MENU -> MenuScreen(
+                        selectedPlant = uiState.selectedPlant,
+                        selectedDifficulty = uiState.selectedDifficulty,
                         selectedScenario = uiState.selectedScenario,
-                        bestScores = uiState.bestScores,
-                        completedShifts = uiState.completedShifts,
-                        onSelectScenario = viewModel::selectScenario,
-                        onStartShift = viewModel::startShift,
+                        plantBestScores = uiState.plantBestScores,
+                        plantCompleted = uiState.plantCompleted,
+                        onSelectPlant = viewModel::selectPlant,
+                        onSelectDifficulty = viewModel::selectDifficulty,
+                        onStartShift = { viewModel.startShift(uiState.selectedPlant, uiState.selectedDifficulty) },
                     )
 
                     AppScreen.GAME -> GameScreen(
@@ -39,7 +42,7 @@ class MainActivity : ComponentActivity() {
                         onOpenHelp = { viewModel.setShowHelp(true) },
                         onCloseHelp = { viewModel.setShowHelp(false) },
                         onPause = viewModel::togglePause,
-                        onRestart = { viewModel.startShift(uiState.selectedScenario) },
+                        onRestart = { viewModel.startShift(uiState.selectedPlant, uiState.selectedDifficulty) },
                         onMenu = viewModel::returnToMenu,
                         onSelectEquipment = viewModel::selectEquipment,
                         onValveChange = viewModel::setValvePosition,
@@ -49,9 +52,15 @@ class MainActivity : ComponentActivity() {
                         onToggleAuto = viewModel::toggleAutoMode,
                         onResetPumpTrip = viewModel::resetPumpTrip,
                         onUnjamV103 = viewModel::unjamValveV103,
-                        onEmergencyShutdown = viewModel::triggerEmergencyShutdown,
                         onAcknowledgeFault = viewModel::acknowledgeFault,
                         onQuickActionFault = viewModel::handleFaultQuickAction,
+                        onSelectMultiControl = viewModel::selectMultiControl,
+                        onMultiValueChange = viewModel::setMultiControlValue,
+                        onToggleMultiControl = viewModel::toggleMultiControl,
+                        onFixMultiFaultByControl = viewModel::fixMultiFaultByControl,
+                        onAcknowledgeMultiFault = viewModel::acknowledgeMultiFault,
+                        onQuickActionMultiFault = viewModel::handleMultiFaultAction,
+                        onEmergencyShutdown = viewModel::triggerEmergencyShutdown,
                         onAcknowledgeAll = viewModel::acknowledgeAllAlarms,
                     )
                 }

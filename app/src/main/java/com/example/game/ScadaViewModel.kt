@@ -20,12 +20,15 @@ data class UiState(
     val screen: AppScreen = AppScreen.MENU,
     val activeTab: GameTab = GameTab.SCADA,
     val gamePhase: GamePhase = GamePhase.RUNNING,
-    val selectedScenario: ShiftScenario = SHIFT_SCENARIOS.first(),
+    val selectedPlant: PlantId = PlantId.TEPLO_01,
+    val selectedDifficulty: DifficultyTier = DifficultyTier.EASY,
+    val selectedScenario: ShiftScenario = buildScenarioForPlant(PlantId.TEPLO_01, DifficultyTier.EASY),
     val scada: ScadaState = ScadaState(),
+    val multi: MultiPlantState = MultiPlantState(),
     val isMuted: Boolean = false,
     val showHelp: Boolean = false,
-    val bestScores: Map<Int, Int> = emptyMap(),
-    val completedShifts: Set<Int> = emptySet(),
+    val plantBestScores: Map<PlantId, Int> = emptyMap(),
+    val plantCompleted: Set<PlantId> = emptySet(),
     val unackedAlarmCount: Int = 0,
     val activeFaultCount: Int = 0,
 )
@@ -37,8 +40,8 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(
         UiState(
             isMuted = storage.isMuted(),
-            bestScores = SHIFT_SCENARIOS.associate { it.id to storage.getBestScore(it.id) },
-            completedShifts = SHIFT_SCENARIOS.filter { storage.isShiftCompleted(it.id) }.map { it.id }.toSet(),
+            plantBestScores = PlantId.entries.associateWith { storage.getPlantBestScore(it) },
+            plantCompleted = PlantId.entries.filter { storage.isPlantCompleted(it) }.toSet(),
         ),
     )
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
@@ -46,54 +49,76 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
     private var simJob: Job? = null
     private var alarmIdCounter = 1L
     private var faultIdCounter = 1L
-    private var nextFaultAtSec = 16f
-    private var esdActive = false
+    private var nextFaultAtSec = 22f
 
     init {
         audio.isMuted = storage.isMuted()
     }
 
-    fun selectScenario(scenario: ShiftScenario) {
+    fun selectPlant(plant: PlantId) {
         audio.playClick(true)
-        _uiState.update { it.copy(selectedScenario = scenario) }
+        _uiState.update {
+            it.copy(
+                selectedPlant = plant,
+                selectedScenario = buildScenarioForPlant(plant, it.selectedDifficulty),
+            )
+        }
     }
 
-    fun startShift(scenario: ShiftScenario = _uiState.value.selectedScenario) {
+    fun selectDifficulty(tier: DifficultyTier) {
+        audio.playClick(true)
+        _uiState.update {
+            it.copy(
+                selectedDifficulty = tier,
+                selectedScenario = buildScenarioForPlant(it.selectedPlant, tier),
+            )
+        }
+    }
+
+    fun startShift(
+        plant: PlantId = _uiState.value.selectedPlant,
+        tier: DifficultyTier = _uiState.value.selectedDifficulty,
+    ) {
+        val scenario = buildScenarioForPlant(plant, tier)
         audio.stopAll()
         audio.playClick(true)
         alarmIdCounter = 1L
         faultIdCounter = 1L
-        esdActive = false
         nextFaultAtSec = scenario.firstFaultDelaySec
 
+        val startMsg = "Линия «${plant.title}» (${tier.label}) запущена. План: ${scenario.quotaM3.toInt()} ${plant.unitLabel}"
         val initialLog = listOf(
             AlarmEntry(
                 id = alarmIdCounter++,
                 timeSec = 0f,
                 severity = AlarmSeverity.INFO,
-                tag = "АСУ ТП",
-                message = "Смена «${scenario.name}» запущена. План: ${scenario.quotaM3.toInt()} м³",
+                tag = plant.code,
+                message = startMsg,
                 acknowledged = true,
                 cleared = true,
             ),
         )
-        val initialHistory = listOf(
-            TrendPoint(0f, 84f, 4.0f, 56f, 64f),
-        )
+
+        val multiInit = if (plant != PlantId.TEPLO_01) {
+            MultiPlantEngine.initialState(plant, scenario).copy(alarmLog = initialLog)
+        } else MultiPlantState()
 
         _uiState.update {
             it.copy(
                 screen = AppScreen.GAME,
                 activeTab = GameTab.SCADA,
                 gamePhase = GamePhase.RUNNING,
+                selectedPlant = plant,
+                selectedDifficulty = tier,
                 selectedScenario = scenario,
                 showHelp = false,
                 scada = ScadaState(
                     remainingSec = scenario.durationSec,
                     alarmLog = initialLog,
-                    history = initialHistory,
+                    history = listOf(TrendPoint(0f, 84f, 4.0f, 56f, 64f)),
                     selectedEquipment = EquipmentId.HEATER,
                 ),
+                multi = multiInit,
                 unackedAlarmCount = 0,
                 activeFaultCount = 0,
             )
@@ -155,7 +180,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Equipment Controls ---
+    // --- TEPLO-01 Equipment Controls ---
 
     fun selectEquipment(id: EquipmentId) {
         audio.playClick(true)
@@ -167,17 +192,11 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { ui ->
             val s = ui.scada
             val updated = when (id) {
-                EquipmentId.V101 -> s.copy(
-                    valveV101 = clamped,
-                    autoModes = s.autoModes + (EquipmentId.V101 to ControlMode.MANUAL),
-                )
+                EquipmentId.V101 -> s.copy(valveV101 = clamped, autoModes = s.autoModes + (EquipmentId.V101 to ControlMode.MANUAL))
                 EquipmentId.V102 -> s.copy(valveV102 = clamped)
                 EquipmentId.V103 -> {
                     if (s.v103JammedAt != null) return@update ui
-                    s.copy(
-                        valveV103 = clamped,
-                        autoModes = s.autoModes + (EquipmentId.V103 to ControlMode.MANUAL),
-                    )
+                    s.copy(valveV103 = clamped, autoModes = s.autoModes + (EquipmentId.V103 to ControlMode.MANUAL))
                 }
                 EquipmentId.V104 -> s.copy(valveV104 = clamped)
                 EquipmentId.V105 -> s.copy(valveV105 = clamped)
@@ -191,12 +210,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         val clamped = value.coerceIn(0f, 100f)
         _uiState.update { ui ->
             val s = ui.scada
-            ui.copy(
-                scada = s.copy(
-                    heaterPower = clamped,
-                    autoModes = s.autoModes + (EquipmentId.HEATER to ControlMode.MANUAL),
-                ),
-            )
+            ui.copy(scada = s.copy(heaterPower = clamped, autoModes = s.autoModes + (EquipmentId.HEATER to ControlMode.MANUAL)))
         }
     }
 
@@ -205,10 +219,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { ui ->
             val s = ui.scada
             val updated = when (id) {
-                EquipmentId.H101 -> s.copy(
-                    pumpH101Speed = clamped,
-                    autoModes = s.autoModes + (EquipmentId.H101 to ControlMode.MANUAL),
-                )
+                EquipmentId.H101 -> s.copy(pumpH101Speed = clamped, autoModes = s.autoModes + (EquipmentId.H101 to ControlMode.MANUAL))
                 EquipmentId.H102 -> s.copy(pumpH102Speed = clamped)
                 else -> s
             }
@@ -221,20 +232,12 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             val s = ui.scada
             val updated = when (id) {
                 EquipmentId.H101 -> {
-                    if (s.pumpH101Tripped) {
-                        return@update ui
-                    }
+                    if (s.pumpH101Tripped) return@update ui
                     val nextOn = !s.pumpH101On
                     audio.playClick(nextOn)
                     s.copy(
                         pumpH101On = nextOn,
-                        alarmLog = prependLog(
-                            s.alarmLog,
-                            s.elapsedSec,
-                            AlarmSeverity.INFO,
-                            "Н-101",
-                            if (nextOn) "Оператор: запуск насоса Н-101" else "Оператор: останов насоса Н-101",
-                        ),
+                        alarmLog = prependLog(s.alarmLog, s.elapsedSec, AlarmSeverity.INFO, "Н-101", if (nextOn) "Запуск насоса Н-101" else "Останов насоса Н-101"),
                     )
                 }
                 EquipmentId.H102 -> {
@@ -242,13 +245,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
                     audio.playClick(nextOn)
                     s.copy(
                         pumpH102On = nextOn,
-                        alarmLog = prependLog(
-                            s.alarmLog,
-                            s.elapsedSec,
-                            AlarmSeverity.INFO,
-                            "Н-102",
-                            if (nextOn) "Оператор: запуск охлаждения Н-102" else "Оператор: останов охлаждения Н-102",
-                        ),
+                        alarmLog = prependLog(s.alarmLog, s.elapsedSec, AlarmSeverity.INFO, "Н-102", if (nextOn) "Запуск охлаждения Н-102" else "Останов охлаждения Н-102"),
                     )
                 }
                 else -> s
@@ -266,13 +263,7 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             ui.copy(
                 scada = s.copy(
                     autoModes = s.autoModes + (id to nextMode),
-                    alarmLog = prependLog(
-                        s.alarmLog,
-                        s.elapsedSec,
-                        AlarmSeverity.INFO,
-                        id.tag,
-                        "Режим ${id.tag}: ${if (nextMode == ControlMode.AUTO) "АВТО (ПИД)" else "РУЧНОЙ"}",
-                    ),
+                    alarmLog = prependLog(s.alarmLog, s.elapsedSec, AlarmSeverity.INFO, id.tag, "Режим ${id.tag}: ${if (nextMode == ControlMode.AUTO) "АВТО" else "РУЧНОЙ"}"),
                 ),
             )
         }
@@ -287,24 +278,19 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             val updatedLog = s.alarmLog.map {
                 if (it.tag == "Н-101" && !it.cleared && it.severity != AlarmSeverity.INFO) it.copy(cleared = true, acknowledged = true) else it
             }
-            val nextUi = ui.copy(
-                scada = s.copy(
-                    pumpH101Tripped = false,
-                    pumpH101On = true,
-                    pumpH101Speed = s.pumpH101Speed.coerceAtLeast(65f),
-                    activeFaults = updatedFaults,
-                    faultsResolved = s.faultsResolved + 1,
-                    score = s.score + 55,
-                    alarmLog = prependLog(
-                        updatedLog,
-                        s.elapsedSec,
-                        AlarmSeverity.INFO,
-                        "Н-101",
-                        "Защита Н-101 сброшена, насос в работе",
+            recalcCounts(
+                ui.copy(
+                    scada = s.copy(
+                        pumpH101Tripped = false,
+                        pumpH101On = true,
+                        pumpH101Speed = s.pumpH101Speed.coerceAtLeast(65f),
+                        activeFaults = updatedFaults,
+                        faultsResolved = s.faultsResolved + 1,
+                        score = s.score + 55,
+                        alarmLog = prependLog(updatedLog, s.elapsedSec, AlarmSeverity.INFO, "Н-101", "Защита Н-101 сброшена, насос в работе"),
                     ),
                 ),
             )
-            recalcCounts(nextUi)
         }
         syncAlarmSound()
     }
@@ -320,30 +306,22 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
                 val updatedLog = s.alarmLog.map {
                     if (it.tag == "V-103" && !it.cleared && it.severity != AlarmSeverity.INFO) it.copy(cleared = true, acknowledged = true) else it
                 }
-                val nextUi = ui.copy(
-                    scada = s.copy(
-                        v103JammedAt = null,
-                        valveV103 = 65f,
-                        activeFaults = updatedFaults,
-                        faultsResolved = s.faultsResolved + 1,
-                        score = s.score + 60,
-                        alarmLog = prependLog(
-                            updatedLog,
-                            s.elapsedSec,
-                            AlarmSeverity.INFO,
-                            "V-103",
-                            "Задвижка V-103 расклинена вручную",
+                recalcCounts(
+                    ui.copy(
+                        scada = s.copy(
+                            v103JammedAt = null,
+                            valveV103 = 65f,
+                            activeFaults = updatedFaults,
+                            faultsResolved = s.faultsResolved + 1,
+                            score = s.score + 60,
+                            alarmLog = prependLog(updatedLog, s.elapsedSec, AlarmSeverity.INFO, "V-103", "Задвижка V-103 расклинена вручную"),
                         ),
                     ),
                 )
-                recalcCounts(nextUi)
             } else {
                 audio.playClick(true)
-                val updatedFaults = s.activeFaults.map {
-                    if (it.id == jamFault.id) it.copy(fixProgress = newProgress, acknowledged = true) else it
-                }
-                val nextUi = ui.copy(scada = s.copy(activeFaults = updatedFaults))
-                recalcCounts(nextUi)
+                val updatedFaults = s.activeFaults.map { if (it.id == jamFault.id) it.copy(fixProgress = newProgress, acknowledged = true) else it }
+                recalcCounts(ui.copy(scada = s.copy(activeFaults = updatedFaults)))
             }
         }
         syncAlarmSound()
@@ -354,68 +332,15 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { ui ->
             val s = ui.scada
             val targetFault = s.activeFaults.firstOrNull { it.id == faultId }
-            val updatedFaults = s.activeFaults.map {
-                if (it.id == faultId) it.copy(acknowledged = true) else it
-            }
+            val updatedFaults = s.activeFaults.map { if (it.id == faultId) it.copy(acknowledged = true) else it }
             val updatedLog = s.alarmLog.map {
-                if (targetFault != null && it.tag == targetFault.type.targetEquipment.tag && !it.acknowledged) {
-                    it.copy(acknowledged = true)
-                } else it
+                if (targetFault != null && it.tag == targetFault.type.targetEquipment.tag && !it.acknowledged) it.copy(acknowledged = true) else it
             }
             recalcCounts(ui.copy(scada = s.copy(activeFaults = updatedFaults, alarmLog = updatedLog)))
         }
         syncAlarmSound()
     }
 
-    fun acknowledgeAllAlarms() {
-        audio.playAck()
-        _uiState.update { ui ->
-            val s = ui.scada
-            val updatedFaults = s.activeFaults.map { it.copy(acknowledged = true) }
-            val updatedLog = s.alarmLog.map { it.copy(acknowledged = true) }
-            recalcCounts(ui.copy(scada = s.copy(activeFaults = updatedFaults, alarmLog = updatedLog)))
-        }
-        syncAlarmSound()
-    }
-
-    fun triggerEmergencyShutdown() {
-        audio.playEsdTrip()
-        esdActive = true
-        _uiState.update { ui ->
-            val s = ui.scada
-            val next = ui.copy(
-                scada = s.copy(
-                    heaterPower = 0f,
-                    pumpH101On = false,
-                    pumpH102On = true,
-                    pumpH102Speed = 100f,
-                    valveV101 = 0f,
-                    valveV102 = 0f,
-                    valveV103 = if (s.v103JammedAt == null) 100f else s.valveV103,
-                    valveV104 = 0f,
-                    valveV105 = 100f,
-                    autoModes = mapOf(
-                        EquipmentId.V101 to ControlMode.MANUAL,
-                        EquipmentId.HEATER to ControlMode.MANUAL,
-                        EquipmentId.V103 to ControlMode.MANUAL,
-                        EquipmentId.H101 to ControlMode.MANUAL,
-                    ),
-                    alarmLog = prependLog(
-                        s.alarmLog,
-                        s.elapsedSec,
-                        AlarmSeverity.WARNING,
-                        "ПАЗ / АО",
-                        "Аварийный останов: ТЭН выкл, Н-101 стоп, V-105 открыт на 100%",
-                    ),
-                ),
-            )
-            recalcCounts(next)
-        }
-    }
-
-    /**
-     * Quick helper for the Alarm Banner action button: jumps to the unit and performs quick fix if applicable.
-     */
     fun handleFaultQuickAction(fault: ActiveFault) {
         when (fault.type) {
             FaultType.PUMP_TRIP -> {
@@ -428,9 +353,126 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             }
             else -> {
                 selectEquipment(fault.type.targetEquipment)
-                if (_uiState.value.activeTab != GameTab.SCADA) {
-                    setTab(GameTab.SCADA)
+                if (_uiState.value.activeTab != GameTab.SCADA) setTab(GameTab.SCADA)
+            }
+        }
+    }
+
+    // --- Multi-Plant Controls (DOSING_02, CEMENT_03, BOILER_04, WATER_05) ---
+
+    fun selectMultiControl(id: String) {
+        audio.playClick(true)
+        _uiState.update { it.copy(multi = it.multi.copy(selectedControlId = id)) }
+    }
+
+    fun setMultiControlValue(id: String, value: Float) {
+        _uiState.update { ui ->
+            val upd = MultiPlantEngine.applyControlValue(ui.selectedPlant, ui.multi, id, value)
+            ui.copy(multi = upd)
+        }
+    }
+
+    fun toggleMultiControl(id: String) {
+        audio.playClick(true)
+        _uiState.update { ui ->
+            val upd = MultiPlantEngine.toggleControl(ui.selectedPlant, ui.multi, id)
+            ui.copy(multi = upd)
+        }
+    }
+
+    fun fixMultiFaultByControl(controlId: String) {
+        val f = _uiState.value.multi.activeFaults.firstOrNull { it.targetControlId == controlId } ?: return
+        handleMultiFaultAction(f)
+    }
+
+    fun acknowledgeMultiFault(faultId: Long) {
+        audio.playAck()
+        _uiState.update { ui ->
+            val m = ui.multi
+            val target = m.activeFaults.firstOrNull { it.id == faultId }
+            val updFaults = m.activeFaults.map { if (it.id == faultId) it.copy(acknowledged = true) else it }
+            val updLog = m.alarmLog.map {
+                if (target != null && it.tag == target.targetTag && !it.acknowledged) it.copy(acknowledged = true) else it
+            }
+            recalcCounts(ui.copy(multi = m.copy(activeFaults = updFaults, alarmLog = updLog)))
+        }
+        syncAlarmSound()
+    }
+
+    fun handleMultiFaultAction(fault: GenericFault) {
+        selectMultiControl(fault.targetControlId)
+        if (fault.requiresManualFix) {
+            var completedFix = false
+            _uiState.update { ui ->
+                val logs = mutableListOf<Triple<AlarmSeverity, String, String>>()
+                val (upd, fixed) = MultiPlantEngine.fixFault(ui.multi, fault.id) { sev, tag, msg ->
+                    logs.add(Triple(sev, tag, msg))
                 }
+                completedFix = fixed
+                val finalLog = logs.fold(upd.alarmLog) { acc, (sev, tag, msg) ->
+                    prependLog(acc, upd.elapsedSec, sev, tag, msg)
+                }
+                recalcCounts(ui.copy(multi = upd.copy(alarmLog = finalLog)))
+            }
+            if (completedFix) audio.playReset() else audio.playClick(true)
+            syncAlarmSound()
+        } else if (_uiState.value.activeTab != GameTab.SCADA) {
+            setTab(GameTab.SCADA)
+        }
+    }
+
+    // --- Shared Alarm / ESD Controls ---
+
+    fun acknowledgeAllAlarms() {
+        audio.playAck()
+        _uiState.update { ui ->
+            if (ui.selectedPlant == PlantId.TEPLO_01) {
+                val s = ui.scada
+                recalcCounts(ui.copy(scada = s.copy(activeFaults = s.activeFaults.map { it.copy(acknowledged = true) }, alarmLog = s.alarmLog.map { it.copy(acknowledged = true) })))
+            } else {
+                val m = ui.multi
+                recalcCounts(ui.copy(multi = m.copy(activeFaults = m.activeFaults.map { it.copy(acknowledged = true) }, alarmLog = m.alarmLog.map { it.copy(acknowledged = true) })))
+            }
+        }
+        syncAlarmSound()
+    }
+
+    fun triggerEmergencyShutdown() {
+        audio.playEsdTrip()
+        _uiState.update { ui ->
+            if (ui.selectedPlant == PlantId.TEPLO_01) {
+                val s = ui.scada
+                recalcCounts(
+                    ui.copy(
+                        scada = s.copy(
+                            heaterPower = 0f,
+                            pumpH101On = false,
+                            pumpH102On = true,
+                            pumpH102Speed = 100f,
+                            valveV101 = 0f,
+                            valveV102 = 0f,
+                            valveV103 = if (s.v103JammedAt == null) 100f else s.valveV103,
+                            valveV104 = 0f,
+                            valveV105 = 100f,
+                            autoModes = mapOf(
+                                EquipmentId.V101 to ControlMode.MANUAL,
+                                EquipmentId.HEATER to ControlMode.MANUAL,
+                                EquipmentId.V103 to ControlMode.MANUAL,
+                                EquipmentId.H101 to ControlMode.MANUAL,
+                            ),
+                            alarmLog = prependLog(s.alarmLog, s.elapsedSec, AlarmSeverity.WARNING, "ПАЗ / АО", "Аварийный останов ТЕПЛО-01"),
+                        ),
+                    ),
+                )
+            } else {
+                val m = MultiPlantEngine.emergencyShutdown(ui.selectedPlant, ui.multi)
+                recalcCounts(
+                    ui.copy(
+                        multi = m.copy(
+                            alarmLog = prependLog(m.alarmLog, m.elapsedSec, AlarmSeverity.WARNING, "ПАЗ / АО", "Аварийный останов ${ui.selectedPlant.code}"),
+                        ),
+                    ),
+                )
             }
         }
     }
@@ -442,84 +484,114 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
         simJob = viewModelScope.launch {
             var lastTimeNs = System.nanoTime()
             while (isActive) {
-                delay(90L) // ~11 Hz crisp physics tick
+                delay(90L)
                 val nowNs = System.nanoTime()
                 val dt = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0.02f, 0.25f)
                 lastTimeNs = nowNs
 
                 val currentUi = _uiState.value
-                if (currentUi.screen != AppScreen.GAME || currentUi.gamePhase != GamePhase.RUNNING) {
-                    continue
-                }
+                if (currentUi.screen != AppScreen.GAME || currentUi.gamePhase != GamePhase.RUNNING) continue
 
-                val pendingLogs = mutableListOf<Triple<AlarmSeverity, String, String>>()
-                val result = ScadaSimulationEngine.step(
-                    current = currentUi.scada,
-                    scenario = currentUi.selectedScenario,
-                    dt = dt,
-                    nextAlarmId = { alarmIdCounter++ },
-                    onLog = { sev, tag, msg -> pendingLogs.add(Triple(sev, tag, msg)) },
-                )
-
-                var nextScada = result.state
-                if (pendingLogs.isNotEmpty()) {
-                    var logList = nextScada.alarmLog
-                    for ((sev, tag, msg) in pendingLogs) {
-                        logList = prependLog(logList, nextScada.elapsedSec, sev, tag, msg)
-                    }
-                    nextScada = nextScada.copy(alarmLog = logList)
-                }
-
-                // Inject scheduled abnormal fault event
-                if (nextScada.elapsedSec >= nextFaultAtSec &&
-                    nextScada.activeFaults.size < 2 &&
-                    result.gamePhaseOverride == null
-                ) {
-                    nextScada = injectFault(nextScada, currentUi.selectedScenario)
-                    val interval = Random.nextFloat() *
-                        (currentUi.selectedScenario.faultIntervalMaxSec - currentUi.selectedScenario.faultIntervalMinSec) +
-                        currentUi.selectedScenario.faultIntervalMinSec
-                    nextFaultAtSec = nextScada.elapsedSec + interval
-                }
-
-                if (result.dispatchedBatch) {
-                    audio.playDispatch()
-                }
-
-                val nextPhase = result.gamePhaseOverride ?: currentUi.gamePhase
-                if (nextPhase == GamePhase.WON) {
-                    audio.setAlarmMode(AlarmSoundMode.NONE)
-                    audio.playShiftComplete()
-                    storage.saveBestScore(currentUi.selectedScenario.id, nextScada.score)
-                    storage.markShiftCompleted(currentUi.selectedScenario.id)
-                } else if (nextPhase == GamePhase.FAILED) {
-                    audio.setAlarmMode(AlarmSoundMode.NONE)
-                    audio.playEsdTrip()
-                    storage.saveBestScore(currentUi.selectedScenario.id, nextScada.score)
-                }
-
-                _uiState.update { ui ->
-                    val updated = ui.copy(
-                        scada = nextScada,
-                        gamePhase = nextPhase,
-                        bestScores = if (nextPhase != GamePhase.RUNNING) {
-                            SHIFT_SCENARIOS.associate { it.id to storage.getBestScore(it.id) }
-                        } else ui.bestScores,
-                        completedShifts = if (nextPhase == GamePhase.WON) {
-                            ui.completedShifts + ui.selectedScenario.id
-                        } else ui.completedShifts,
-                    )
-                    recalcCounts(updated)
-                }
-
-                if (nextPhase == GamePhase.RUNNING) {
-                    syncAlarmSound()
+                if (currentUi.selectedPlant == PlantId.TEPLO_01) {
+                    stepTeploTick(currentUi, dt)
+                } else {
+                    stepMultiTick(currentUi, dt)
                 }
             }
         }
     }
 
-    private fun injectFault(state: ScadaState, scenario: ShiftScenario): ScadaState {
+    private fun stepTeploTick(currentUi: UiState, dt: Float) {
+        val pendingLogs = mutableListOf<Triple<AlarmSeverity, String, String>>()
+        val result = ScadaSimulationEngine.step(
+            current = currentUi.scada,
+            scenario = currentUi.selectedScenario,
+            dt = dt,
+            nextAlarmId = { alarmIdCounter++ },
+            onLog = { sev, tag, msg -> pendingLogs.add(Triple(sev, tag, msg)) },
+        )
+
+        var nextScada = result.state
+        for ((sev, tag, msg) in pendingLogs) {
+            nextScada = nextScada.copy(alarmLog = prependLog(nextScada.alarmLog, nextScada.elapsedSec, sev, tag, msg))
+        }
+
+        if (nextScada.elapsedSec >= nextFaultAtSec && nextScada.activeFaults.size < 2 && result.gamePhaseOverride == null) {
+            nextScada = injectTeploFault(nextScada, currentUi.selectedScenario)
+            nextFaultAtSec = nextScada.elapsedSec + nextInterval(currentUi.selectedScenario)
+        }
+
+        if (result.dispatchedBatch) audio.playDispatch()
+        finishTick(currentUi, result.gamePhaseOverride, nextScada.score, nextScada = nextScada, nextMulti = null)
+    }
+
+    private fun stepMultiTick(currentUi: UiState, dt: Float) {
+        val pendingLogs = mutableListOf<Triple<AlarmSeverity, String, String>>()
+        val result = MultiPlantEngine.step(
+            plant = currentUi.selectedPlant,
+            current = currentUi.multi,
+            scenario = currentUi.selectedScenario,
+            dt = dt,
+            onLog = { sev, tag, msg -> pendingLogs.add(Triple(sev, tag, msg)) },
+        )
+        var nextMulti = result.state
+        for ((sev, tag, msg) in pendingLogs) {
+            nextMulti = nextMulti.copy(alarmLog = prependLog(nextMulti.alarmLog, nextMulti.elapsedSec, sev, tag, msg))
+        }
+
+        if (nextMulti.elapsedSec >= nextFaultAtSec && nextMulti.activeFaults.size < 2 && result.phaseOverride == null) {
+            val faultLogs = mutableListOf<Triple<AlarmSeverity, String, String>>()
+            nextMulti = MultiPlantEngine.injectFault(
+                plant = currentUi.selectedPlant,
+                s = nextMulti,
+                nextId = { faultIdCounter++ },
+                onLog = { sev, tag, msg -> faultLogs.add(Triple(sev, tag, msg)) },
+            )
+            for ((sev, tag, msg) in faultLogs) {
+                nextMulti = nextMulti.copy(alarmLog = prependLog(nextMulti.alarmLog, nextMulti.elapsedSec, sev, tag, msg))
+            }
+            nextFaultAtSec = nextMulti.elapsedSec + nextInterval(currentUi.selectedScenario)
+        }
+
+        finishTick(currentUi, result.phaseOverride, nextMulti.score, nextScada = null, nextMulti = nextMulti)
+    }
+
+    private fun finishTick(
+        currentUi: UiState,
+        phaseOverride: GamePhase?,
+        score: Int,
+        nextScada: ScadaState?,
+        nextMulti: MultiPlantState?,
+    ) {
+        val nextPhase = phaseOverride ?: currentUi.gamePhase
+        if (nextPhase == GamePhase.WON) {
+            audio.setAlarmMode(AlarmSoundMode.NONE)
+            audio.playShiftComplete()
+            storage.saveBestScore(currentUi.selectedPlant, currentUi.selectedDifficulty, score)
+            storage.markCompleted(currentUi.selectedPlant, currentUi.selectedDifficulty)
+        } else if (nextPhase == GamePhase.FAILED) {
+            audio.setAlarmMode(AlarmSoundMode.NONE)
+            audio.playEsdTrip()
+            storage.saveBestScore(currentUi.selectedPlant, currentUi.selectedDifficulty, score)
+        }
+
+        _uiState.update { ui ->
+            val updated = ui.copy(
+                scada = nextScada ?: ui.scada,
+                multi = nextMulti ?: ui.multi,
+                gamePhase = nextPhase,
+                plantBestScores = if (nextPhase != GamePhase.RUNNING) PlantId.entries.associateWith { storage.getPlantBestScore(it) } else ui.plantBestScores,
+                plantCompleted = if (nextPhase == GamePhase.WON) ui.plantCompleted + ui.selectedPlant else ui.plantCompleted,
+            )
+            recalcCounts(updated)
+        }
+        if (nextPhase == GamePhase.RUNNING) syncAlarmSound()
+    }
+
+    private fun nextInterval(scenario: ShiftScenario): Float =
+        Random.nextFloat() * (scenario.faultIntervalMaxSec - scenario.faultIntervalMinSec) + scenario.faultIntervalMinSec
+
+    private fun injectTeploFault(state: ScadaState, scenario: ShiftScenario): ScadaState {
         val activeTypes = state.activeFaults.map { it.type }.toSet()
         val candidates = scenario.allowedFaults.filter { it !in activeTypes }
         if (candidates.isEmpty()) return state
@@ -539,34 +611,18 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             startTimeSec = state.elapsedSec,
             remainingSec = duration,
             totalSec = duration,
-            acknowledged = false,
-            fixProgress = 0,
             fixRequired = if (picked == FaultType.VALVE_JAM) 3 else 1,
         )
 
         var updated = state.copy(
             activeFaults = state.activeFaults + fault,
             alarmsTriggered = state.alarmsTriggered + 1,
-            alarmLog = prependLog(
-                state.alarmLog,
-                state.elapsedSec,
-                picked.severity,
-                picked.targetEquipment.tag,
-                "${picked.title} — ${picked.description}",
-            ),
+            alarmLog = prependLog(state.alarmLog, state.elapsedSec, picked.severity, picked.targetEquipment.tag, "${picked.title} — ${picked.description}"),
         )
-
         when (picked) {
-            FaultType.PUMP_TRIP -> {
-                updated = updated.copy(pumpH101Tripped = true, pumpH101On = false)
-            }
-            FaultType.VALVE_JAM -> {
-                val stuckAt = 12f
-                updated = updated.copy(v103JammedAt = stuckAt, valveV103 = stuckAt)
-            }
-            FaultType.FEED_SURGE -> {
-                updated = updated.copy(valveV101 = updated.valveV101.coerceAtLeast(80f))
-            }
+            FaultType.PUMP_TRIP -> updated = updated.copy(pumpH101Tripped = true, pumpH101On = false)
+            FaultType.VALVE_JAM -> updated = updated.copy(v103JammedAt = 12f, valveV103 = 12f)
+            FaultType.FEED_SURGE -> updated = updated.copy(valveV101 = updated.valveV101.coerceAtLeast(80f))
             else -> Unit
         }
         return updated
@@ -592,12 +648,13 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun recalcCounts(ui: UiState): UiState {
-        val unackedFaults = ui.scada.activeFaults.count { !it.acknowledged }
-        val unackedLog = ui.scada.alarmLog.count { !it.acknowledged && !it.cleared }
-        return ui.copy(
-            unackedAlarmCount = maxOf(unackedFaults, unackedLog),
-            activeFaultCount = ui.scada.activeFaults.size,
-        )
+        return if (ui.selectedPlant == PlantId.TEPLO_01) {
+            val u = maxOf(ui.scada.activeFaults.count { !it.acknowledged }, ui.scada.alarmLog.count { !it.acknowledged && !it.cleared })
+            ui.copy(unackedAlarmCount = u, activeFaultCount = ui.scada.activeFaults.size)
+        } else {
+            val u = maxOf(ui.multi.activeFaults.count { !it.acknowledged }, ui.multi.alarmLog.count { !it.acknowledged && !it.cleared })
+            ui.copy(unackedAlarmCount = u, activeFaultCount = ui.multi.activeFaults.size)
+        }
     }
 
     private fun syncAlarmSound() {
@@ -606,15 +663,25 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
             audio.setAlarmMode(AlarmSoundMode.NONE)
             return
         }
-        val s = ui.scada
-        val hasUnackedCritFault = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.CRITICAL }
-        val hasCriticalProcess = s.tempR201 >= PROCESS_TARGETS.tempCritHigh || s.pressureP201 >= PROCESS_TARGETS.pressureCritHigh
-        val hasUnackedWarnFault = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.WARNING }
-
-        val mode = when {
-            hasUnackedCritFault || hasCriticalProcess -> AlarmSoundMode.CRITICAL
-            hasUnackedWarnFault -> AlarmSoundMode.WARNING
-            else -> AlarmSoundMode.NONE
+        val mode = if (ui.selectedPlant == PlantId.TEPLO_01) {
+            val s = ui.scada
+            val crit = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.CRITICAL } ||
+                s.tempR201 >= PROCESS_TARGETS.tempCritHigh || s.pressureP201 >= PROCESS_TARGETS.pressureCritHigh
+            val warn = s.activeFaults.any { !it.acknowledged && it.type.severity == AlarmSeverity.WARNING }
+            when {
+                crit -> AlarmSoundMode.CRITICAL
+                warn -> AlarmSoundMode.WARNING
+                else -> AlarmSoundMode.NONE
+            }
+        } else {
+            val m = ui.multi
+            val crit = m.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.CRITICAL }
+            val warn = m.activeFaults.any { !it.acknowledged && it.severity == AlarmSeverity.WARNING }
+            when {
+                crit -> AlarmSoundMode.CRITICAL
+                warn -> AlarmSoundMode.WARNING
+                else -> AlarmSoundMode.NONE
+            }
         }
         audio.setAlarmMode(mode)
     }
@@ -622,8 +689,8 @@ class ScadaViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshStoredStats() {
         _uiState.update {
             it.copy(
-                bestScores = SHIFT_SCENARIOS.associate { s -> s.id to storage.getBestScore(s.id) },
-                completedShifts = SHIFT_SCENARIOS.filter { s -> storage.isShiftCompleted(s.id) }.map { s -> s.id }.toSet(),
+                plantBestScores = PlantId.entries.associateWith { p -> storage.getPlantBestScore(p) },
+                plantCompleted = PlantId.entries.filter { p -> storage.isPlantCompleted(p) }.toSet(),
             )
         }
     }
