@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">АСУ ТП</string>
+    <string name="app_subtitle">Диспетчерский SCADA-симулятор</string>
+    <string name="hero_image_desc">Технологическая схема АСУ ТП</string>
+    <string name="tab_scada">Схема</string>
+    <string name="tab_trends">Тренды</string>
+    <string name="tab_alarms">Журнал</string>
+    <string name="btn_start_shift">Запустить смену</string>
+    <string name="btn_resume">Продолжить</string>
+    <string name="btn_pause">Пауза</string>
+    <string name="btn_restart">Повторить смену</string>
+    <string name="btn_menu">К сменам</string>
+    <string name="btn_ack">КВИТ</string>
+    <string name="btn_ack_all">Квитировать все</string>
+    <string name="btn_esd">АО СТОП</string>
+    <string name="btn_help">Памятка</string>
+    <string name="btn_mute">Выключить звук</string>
+    <string name="btn_unmute">Включить звук</string>
+    <string name="btn_reset_fault">Сбросить</string>
+    <string name="btn_override_jam">Расклинить</string>
+    <string name="mode_manual">РУЧ</string>
+    <string name="mode_auto">АВТО</string>
+    <string name="label_quota">План</string>
+    <string name="label_time">Время</string>
+    <string name="label_integrity">Целостн.</string>
+    <string name="label_score">Баллы</string>
+    <string name="label_spec_ok">НОРМА</string>
+    <string name="label_spec_warn">ОТКЛОН.</string>
+    <string name="label_spec_alarm">АВАРИЯ</string>
+    <string name="shift_complete_title">Смена успешно завершена</string>
+    <string name="shift_failed_title">Аварийный останов (АО)</string>
+    <string name="alarms_empty">Активных аварий и событий нет</string>
+    <string name="trends_title">Графики параметров в реальном времени</string>
+    <string name="help_title">Памятка оператора АСУ ТП</string>
+    <string name="btn_close">Закрыть</string>
+</resources>

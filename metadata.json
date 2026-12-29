@@ -1,0 +1,6 @@
+{
+  "name": "АСУ ТП",
+  "description": "Интерактивный SCADA-симулятор управления технологическим процессом с анимированной мнемосхемой, датчиками, задвижками, насосами и системой звуковых аварий.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
